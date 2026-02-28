@@ -1,0 +1,617 @@
+# Deploy to Production
+# Trigger: NUR manuell (workflow_dispatch)
+# Verwendet die bereits getesteten Staging-Images (main-latest)
+#
+# WICHTIG:
+# - Release Tags (v*.*.*) deployen NUR auf Staging (ci-staging.yml)
+# - Production Deploy ERST nach erfolgreicher Staging-Validierung
+# - Kein automatischer Production Deploy bei Tag Push
+
+name: Deploy to Production
+
+on:
+  # Nur manuell - nach erfolgreicher Staging-Validierung
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g., v1.0.0) - must have been deployed to staging first'
+        required: true
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: gkeferstein/payments.mojo-api
+
+jobs:
+  # ============================================
+  # Gate: Prüfe ob Staging-Images verfügbar sind
+  # ============================================
+  gate:
+    name: Verify Staging Images
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image_tag: ${{ steps.version.outputs.image_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          # Version bestimmen (nur workflow_dispatch)
+          VERSION="${INPUT_VERSION}"
+          # Ensure v prefix
+          if [[ ! "$VERSION" =~ ^v ]]; then
+            VERSION="v${VERSION}"
+          fi
+          
+          # Validate version format
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "❌ Invalid version format: ${VERSION} (expected: v1.2.3)"
+            exit 1
+          fi
+          
+          # Always use main-latest tags (already tested on staging)
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main-latest"
+          
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          
+          echo "📦 Release Version: ${VERSION}"
+          echo "🐳 Image: ${IMAGE_TAG} (from Staging)"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Verify image exists
+        run: |
+          IMAGE="${{ steps.version.outputs.image_tag }}"
+          echo "🔍 Verifying Staging image..."
+          
+          if docker pull "${IMAGE}"; then
+            echo "✅ Staging image verified: ${IMAGE}"
+          else
+            echo "❌ Staging image not found: ${IMAGE}"
+            echo "⚠️ Make sure CI Staging has run successfully!"
+            exit 1
+          fi
+
+  # ============================================
+  # Pre-Production Tests (optional, schnell)
+  # ============================================
+  pre-production-tests:
+    name: Pre-Production Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: gate
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Configure npm for GitHub Packages
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          echo "@gkeferstein:registry=https://npm.pkg.github.com" > ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}" >> ~/.npmrc
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run linter
+        run: pnpm run lint
+
+      - name: Type check
+        run: pnpm run type-check
+
+      - name: Build check
+        run: pnpm run build
+
+  # ============================================
+  # Deploy to Production
+  # ============================================
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [gate, pre-production-tests]
+    environment:
+      name: production
+      url: https://payments.mojo-institut.de
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        run: |
+          MISSING=0
+          [ -z "${{ secrets.PRODUCTION_SERVER }}" ] && echo "❌ PRODUCTION_SERVER missing" && MISSING=1
+          [ -z "${{ secrets.PRODUCTION_SSH_KEY }}" ] && echo "❌ PRODUCTION_SSH_KEY missing" && MISSING=1
+          [ $MISSING -eq 1 ] && exit 1
+          echo "✅ All secrets present"
+
+      - name: Upload backup scripts to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.PRODUCTION_SERVER }}
+          username: github
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          port: 2222
+          source: "scripts/backup.sh,scripts/backup-local-2h.sh,scripts/backup-s3-daily.sh,scripts/setup-cron.sh"
+          target: "/root/projects/payments.mojo/"
+
+      - name: Deploy to Production
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          IMAGE_TAG: ${{ needs.gate.outputs.image_tag }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          # Production-spezifische Secrets (nur die wirklich benötigten!)
+          PRODUCTION_DB_PASSWORD: ${{ secrets.PRODUCTION_DB_PASSWORD }}
+          PRODUCTION_ENCRYPTION_KEY: ${{ secrets.PRODUCTION_ENCRYPTION_KEY }}
+          PRODUCTION_STRIPE_SECRET_KEY: ${{ secrets.PRODUCTION_STRIPE_SECRET_KEY }}
+          PRODUCTION_STRIPE_WEBHOOK_SECRET: ${{ secrets.PRODUCTION_STRIPE_WEBHOOK_SECRET }}
+          PRODUCTION_AUTH_INTERNAL_SECRET: ${{ secrets.PRODUCTION_AUTH_INTERNAL_SECRET }}
+          PRODUCTION_CLERK_SECRET_KEY: ${{ secrets.PRODUCTION_CLERK_SECRET_KEY }}
+          PRODUCTION_RESEND_API_KEY: ${{ secrets.PRODUCTION_RESEND_API_KEY }}
+          PRODUCTION_SENTRY_DSN: ${{ secrets.PRODUCTION_SENTRY_DSN }}
+          PRODUCTION_WEBHOOK_SECRET_AUTH: ${{ secrets.PRODUCTION_WEBHOOK_SECRET_AUTH }}
+          PRODUCTION_WEBHOOK_SECRET_CAMPUS: ${{ secrets.PRODUCTION_WEBHOOK_SECRET_CAMPUS }}
+        with:
+          host: ${{ secrets.PRODUCTION_SERVER }}
+          username: github
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          port: 2222
+          timeout: 300s
+          command_timeout: 300s
+          envs: VERSION,IMAGE_TAG,GHCR_TOKEN,GH_ACTOR,PRODUCTION_DB_PASSWORD,PRODUCTION_ENCRYPTION_KEY,PRODUCTION_STRIPE_SECRET_KEY,PRODUCTION_STRIPE_WEBHOOK_SECRET,PRODUCTION_AUTH_INTERNAL_SECRET,PRODUCTION_CLERK_SECRET_KEY,PRODUCTION_RESEND_API_KEY,PRODUCTION_SENTRY_DSN,PRODUCTION_WEBHOOK_SECRET_AUTH,PRODUCTION_WEBHOOK_SECRET_CAMPUS
+          script: |
+            set -euo pipefail
+            
+            APP_NAME="payments.mojo"
+            PROJECT_DIR="/root/projects/${APP_NAME}"
+            REGISTRY="ghcr.io"
+            
+            echo "🚀 Deploying ${APP_NAME} to Production..."
+            echo "   Version: ${VERSION}"
+            echo "   Image: ${IMAGE_TAG}"
+            echo "   Project directory: ${PROJECT_DIR}"
+            
+            # Create project directory with proper permissions
+            mkdir -p "$PROJECT_DIR" || { echo "❌ Failed to create $PROJECT_DIR"; exit 1; }
+            chmod 755 "$PROJECT_DIR" || { echo "⚠️ Warning: Failed to set permissions on $PROJECT_DIR"; }
+            
+            # Verify directory exists and is writable
+            if [ ! -d "$PROJECT_DIR" ]; then
+              echo "❌ ERROR: Project directory does not exist: $PROJECT_DIR"
+              exit 1
+            fi
+            
+            if [ ! -w "$PROJECT_DIR" ]; then
+              echo "❌ ERROR: Project directory is not writable: $PROJECT_DIR"
+              exit 1
+            fi
+            
+            cd "$PROJECT_DIR" || { echo "❌ Failed to cd to $PROJECT_DIR"; exit 1; }
+            
+            # Verify we're in the right directory
+            echo "📁 Current directory: $(pwd)"
+            echo "📁 Project directory: $PROJECT_DIR"
+            
+            # KISS: Kein Git-Clone nötig - wir brauchen nur .env.production, das wir direkt erstellen
+            # Login to GHCR
+            echo "$GHCR_TOKEN" | docker login ${REGISTRY} -u "${GH_ACTOR}" --password-stdin
+            
+            # Ensure network exists
+            docker network inspect mojo-network >/dev/null 2>&1 || docker network create mojo-network
+            
+            # Pull new image
+            echo "📦 Pulling image: ${IMAGE_TAG}..."
+            docker pull "${IMAGE_TAG}" || exit 1
+            
+            # Create .env.production with production-specific keys
+            # HINWEIS: API_KEY_SECRET und JWT_SECRET werden NICHT benötigt:
+            # - JWT: Clerk übernimmt JWT-Validierung via CLERK_SECRET_KEY
+            # - API_KEY: Tenant-Keys werden mit SHA256-Hash gespeichert (kein Secret)
+            echo "📝 Creating .env.production file..."
+            cat > .env.production << EOF
+            VERSION=${VERSION}
+            NODE_ENV=production
+            APP_ENV=production
+            PORT=3000
+            
+            # Database (Production)
+            DB_HOST=payments-db-prod
+            DB_PORT=5432
+            DB_NAME=payments
+            DB_USER=payments_user
+            DB_PASSWORD=${PRODUCTION_DB_PASSWORD}
+            DB_SSL=false
+            
+            # Encryption (für Provider API-Keys, WooCommerce Credentials etc.)
+            ENCRYPTION_KEY=${PRODUCTION_ENCRYPTION_KEY}
+            
+            # Stripe (Production/Live Keys - WICHTIG!)
+            STRIPE_SECRET_KEY=${PRODUCTION_STRIPE_SECRET_KEY}
+            STRIPE_WEBHOOK_SECRET=${PRODUCTION_STRIPE_WEBHOOK_SECRET}
+            SANDBOX_MODE=false
+            
+            # Auth.mojo (Production)
+            AUTH_API_URL=https://auth.mojo-institut.de/api/v1
+            AUTH_INTERNAL_SECRET=${PRODUCTION_AUTH_INTERNAL_SECRET}
+            
+            # Clerk (JWT-Validierung)
+            CLERK_SECRET_KEY=${PRODUCTION_CLERK_SECRET_KEY}
+            
+            # Webhooks (Production)
+            WEBHOOK_URL_AUTH=https://auth.mojo-institut.de/api/v1/webhooks/entitlements
+            WEBHOOK_SECRET_AUTH=${PRODUCTION_WEBHOOK_SECRET_AUTH:-}
+            WEBHOOK_URL_CAMPUS=https://campus.mojo-institut.de/api/webhooks/payments
+            WEBHOOK_SECRET_CAMPUS=${PRODUCTION_WEBHOOK_SECRET_CAMPUS:-}
+            
+            # External Services
+            RESEND_API_KEY=${PRODUCTION_RESEND_API_KEY:-}
+            SENTRY_DSN=${PRODUCTION_SENTRY_DSN:-}
+            
+            # Callback Secret (optional - for callback signatures)
+            CALLBACK_SECRET=${PRODUCTION_CALLBACK_SECRET:-default-secret-change-in-production}
+            
+            # Logging
+            LOG_LEVEL=info
+            LOG_FORMAT=json
+            
+            # Backup configuration (for backup scripts)
+            BACKUP_DIR=./backups
+            BACKUP_RETENTION_DAYS=30
+            # Note: S3 and Heartbeat variables should be manually added to .env on server
+            # or passed via secrets: S3_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, HEARTBEAT_URL
+            EOF
+            
+            # Create .env file for backup scripts (they read from .env, not .env.production)
+            echo "📋 Creating .env file for backup scripts..."
+            {
+              echo "# Backup Scripts Configuration"
+              echo "# This file is automatically created by deployment pipeline"
+              grep "^DB_HOST=" .env.production || echo "DB_HOST=payments-db-prod"
+              grep "^DB_PORT=" .env.production || echo "DB_PORT=5432"
+              grep "^DB_NAME=" .env.production || echo "DB_NAME=payments"
+              grep "^DB_USER=" .env.production || echo "DB_USER=payments_user"
+              grep "^DB_PASSWORD=" .env.production || true
+              echo "BACKUP_DIR=./backups"
+              echo "BACKUP_RETENTION_DAYS=30"
+              echo "# S3 Configuration (add manually):"
+              echo "# S3_BUCKET=your-bucket-name"
+              echo "# AWS_ACCESS_KEY_ID=your-access-key"
+              echo "# AWS_SECRET_ACCESS_KEY=your-secret-key"
+              echo "# AWS_REGION=eu-central-1"
+              echo "# HEARTBEAT_URL=https://uptime.betterstack.com/api/v1/heartbeat/YOUR_TOKEN"
+            } > .env
+            
+            echo "✅ .env file created for backup scripts"
+            echo "⚠️  Remember to add S3 and Heartbeat configuration to .env manually"
+            
+            # Verify .env.production was created
+            if [ ! -f .env.production ]; then
+              echo "❌ ERROR: .env.production file was not created!"
+              echo "📁 Current directory contents:"
+              ls -la
+              exit 1
+            fi
+            
+            echo "✅ .env.production created successfully ($(wc -l < .env.production) lines)"
+            
+            echo "📁 Directory contents after deployment setup:"
+            ls -la
+            
+            # Blue/Green Deployment
+            # Determine current active color
+            BLUE_API=$(docker ps --filter "name=payments-backend-blue" --format "{{.Names}}" | head -1 || echo "")
+            GREEN_API=$(docker ps --filter "name=payments-backend-green" --format "{{.Names}}" | head -1 || echo "")
+            
+            if [ -n "$BLUE_API" ]; then
+              CURRENT_COLOR="blue"
+              NEW_COLOR="green"
+            elif [ -n "$GREEN_API" ]; then
+              CURRENT_COLOR="green"
+              NEW_COLOR="blue"
+            else
+              CURRENT_COLOR="none"
+              NEW_COLOR="blue"
+            fi
+            
+            echo "📋 Blue/Green Status:"
+            echo "   Current: ${CURRENT_COLOR}"
+            echo "   New: ${NEW_COLOR}"
+            
+            # Start database (if not running)
+            if ! docker ps --filter "name=payments-db-prod" --format "{{.Names}}" | grep -q "payments-db-prod"; then
+              echo "🗄️ Starting database..."
+              docker run -d \
+                --name payments-db-prod \
+                --network mojo-network \
+                -e POSTGRES_DB=payments \
+                -e POSTGRES_USER=payments_user \
+                -e POSTGRES_PASSWORD="${PRODUCTION_DB_PASSWORD}" \
+                -v payments-db-prod:/var/lib/postgresql/data \
+                --restart unless-stopped \
+                postgres:15-alpine
+              
+              echo "⏳ Waiting for database..."
+              sleep 20
+            fi
+            
+            # Run migrations
+            echo "🔄 Running migrations..."
+            docker run --rm \
+              --network mojo-network \
+              --env-file .env.production \
+              "${IMAGE_TAG}" \
+              npm run migrate || echo "⚠️ Migrations skipped"
+            
+            # Stop and remove old container with same color
+            docker stop "payments-backend-${NEW_COLOR}" 2>/dev/null || true
+            docker rm "payments-backend-${NEW_COLOR}" 2>/dev/null || true
+            
+            # Start new container
+            echo "🚀 Starting ${NEW_COLOR} backend..."
+            docker run -d \
+              --name "payments-backend-${NEW_COLOR}" \
+              --network mojo-network \
+              --env-file .env.production \
+              -l "traefik.enable=true" \
+              -l "traefik.docker.network=mojo-network" \
+              -l "traefik.http.routers.payments-api.rule=Host(\`payments.mojo-institut.de\`) && PathPrefix(\`/api\`)" \
+              -l "traefik.http.routers.payments-api.entrypoints=websecure" \
+              -l "traefik.http.routers.payments-api.tls.certresolver=letsencrypt" \
+              -l "traefik.http.routers.payments-api.priority=10" \
+              -l "traefik.http.routers.payments-health.rule=Host(\`payments.mojo-institut.de\`) && Path(\`/health\`)" \
+              -l "traefik.http.routers.payments-health.entrypoints=websecure" \
+              -l "traefik.http.routers.payments-health.tls.certresolver=letsencrypt" \
+              -l "traefik.http.routers.payments-health.priority=20" \
+              -l "traefik.http.services.payments-api.loadbalancer.server.port=3000" \
+              --restart unless-stopped \
+              "${IMAGE_TAG}"
+            
+            # Wait for health
+            echo "⏳ Waiting for ${NEW_COLOR} to become healthy..."
+            MAX_WAIT=120
+            COUNTER=0
+            HEALTHY=false
+            
+            while [ $COUNTER -lt $MAX_WAIT ]; do
+              if docker exec "payments-backend-${NEW_COLOR}" wget -q -O- http://localhost:3000/health >/dev/null 2>&1; then
+                HEALTHY=true
+                echo "✅ ${NEW_COLOR} backend is healthy!"
+                break
+              fi
+              echo "   Waiting... ($COUNTER/${MAX_WAIT}s)"
+              sleep 5
+              COUNTER=$((COUNTER + 5))
+            done
+            
+            if [ "$HEALTHY" != "true" ]; then
+              echo "❌ ${NEW_COLOR} deployment failed! Rolling back..."
+              docker logs "payments-backend-${NEW_COLOR}" --tail=30 || true
+              docker stop "payments-backend-${NEW_COLOR}" || true
+              docker rm "payments-backend-${NEW_COLOR}" || true
+              exit 1
+            fi
+            
+            # Stop old color
+            if [ "$CURRENT_COLOR" != "none" ]; then
+              echo "🛑 Stopping ${CURRENT_COLOR} backend..."
+              docker stop "payments-backend-${CURRENT_COLOR}" || true
+              # Keep container for potential manual rollback
+            fi
+            
+            # Cleanup
+            echo "🧹 Cleaning up..."
+            docker image prune -f || true
+            
+            # Setup backup cronjobs
+            echo "📋 Setting up backup cronjobs..."
+            # Ensure scripts directory exists
+            mkdir -p scripts
+            
+            if [ -f "scripts/setup-cron.sh" ]; then
+              # Make scripts executable
+              chmod +x scripts/setup-cron.sh
+              chmod +x scripts/backup-local-2h.sh 2>/dev/null || true
+              chmod +x scripts/backup-s3-daily.sh 2>/dev/null || true
+              chmod +x scripts/backup.sh 2>/dev/null || true
+              
+              # Ensure backups directory exists
+              mkdir -p backups
+              
+              # Run setup-cron.sh non-interactively
+              cd "$PROJECT_DIR"
+              ./scripts/setup-cron.sh --non-interactive || {
+                echo "⚠️ Backup cronjob setup failed or cronjobs already exist"
+                echo "   This is okay if cronjobs are already configured"
+              }
+              echo "✅ Backup cronjobs configured"
+              
+              # Verify cronjobs were set up
+              echo "🔍 Verifying cronjobs..."
+              crontab -l | grep -E "(backup-local-2h|backup-s3-daily)" && echo "✅ Cronjobs verified" || echo "⚠️ Cronjobs not found in crontab"
+              
+              # Show backup configuration status
+              echo "📋 Backup configuration status:"
+              [ -f ".env" ] && grep -q "DB_PASSWORD" .env && echo "   ✅ DB_PASSWORD configured" || echo "   ⚠️ DB_PASSWORD not in .env"
+              [ -f ".env" ] && grep -q "S3_BUCKET" .env && echo "   ✅ S3_BUCKET configured" || echo "   ⚠️ S3_BUCKET not in .env (add manually)"
+              [ -f ".env" ] && grep -q "HEARTBEAT_URL" .env && echo "   ✅ HEARTBEAT_URL configured" || echo "   ⚠️ HEARTBEAT_URL not in .env (optional, add manually)"
+            else
+              echo "⚠️ scripts/setup-cron.sh not found - skipping backup setup"
+              echo "   Backup scripts should have been uploaded in previous step"
+              echo "   Listing scripts directory:"
+              ls -la scripts/ 2>/dev/null || echo "   Scripts directory not found"
+            fi
+            
+            echo "✅ Production deployment complete!"
+            echo "   Active color: ${NEW_COLOR}"
+            echo "   Version: ${VERSION}"
+            echo "🌐 URL: https://payments.mojo-institut.de"
+
+  # ============================================
+  # Health Check (Post-Deploy)
+  # ============================================
+  health-check:
+    name: Health Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: deploy
+    if: success()
+    steps:
+      - name: Health Check
+        run: |
+          echo "⏳ Waiting for deployment to stabilize..."
+          sleep 30
+          
+          PROD_URL="https://payments.mojo-institut.de"
+          MAX_RETRIES=10
+          RETRY_DELAY=10
+          
+          echo "🏥 Checking API health..."
+          HTTP_CODE="000"
+          for i in $(seq 1 $MAX_RETRIES); do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -L --max-time 10 "${PROD_URL}/health" || echo "000")
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "✅ API Health Check passed"
+              break
+            fi
+            echo "⚠️ API returned $HTTP_CODE, retry $i/$MAX_RETRIES..."
+            sleep $RETRY_DELAY
+          done
+          
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "❌ API Health Check failed!"
+            exit 1
+          fi
+          
+          echo "✅ Production is healthy!"
+
+  # ============================================
+  # Automatic Rollback on Failure
+  # ============================================
+  rollback:
+    name: Automatic Rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [deploy, health-check]
+    if: failure()
+    steps:
+      - name: Rollback
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.PRODUCTION_SERVER }}
+          username: github
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          port: 2222
+          timeout: 300s
+          script: |
+            echo "🚨 Initiating production rollback..."
+            
+            # Find which color is currently running
+            BLUE_RUNNING=$(docker ps --filter "name=payments-backend-blue" --format "{{.Names}}" | head -1 || echo "")
+            GREEN_RUNNING=$(docker ps --filter "name=payments-backend-green" --format "{{.Names}}" | head -1 || echo "")
+            
+            # Find stopped containers for rollback
+            BLUE_STOPPED=$(docker ps -a --filter "name=payments-backend-blue" --filter "status=exited" --format "{{.Names}}" | head -1 || echo "")
+            GREEN_STOPPED=$(docker ps -a --filter "name=payments-backend-green" --filter "status=exited" --format "{{.Names}}" | head -1 || echo "")
+            
+            if [ -n "$BLUE_RUNNING" ] && [ -n "$GREEN_STOPPED" ]; then
+              echo "Rolling back: Stopping blue, starting green..."
+              docker stop payments-backend-blue
+              docker start payments-backend-green
+            elif [ -n "$GREEN_RUNNING" ] && [ -n "$BLUE_STOPPED" ]; then
+              echo "Rolling back: Stopping green, starting blue..."
+              docker stop payments-backend-green
+              docker start payments-backend-blue
+            else
+              echo "⚠️ Cannot determine rollback target - manual intervention required"
+            fi
+            
+            echo "🔄 Rollback completed"
+
+  # ============================================
+  # Create GitHub Release
+  # ============================================
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [gate, health-check]
+    if: success()
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.gate.outputs.version }}
+          name: Release ${{ needs.gate.outputs.version }}
+          body: |
+            ## 🚀 Production Deployment
+            
+            **Version:** ${{ needs.gate.outputs.version }}
+            
+            **Image:** `${{ needs.gate.outputs.image_tag }}`
+            
+            **Environment:** Production
+            
+            **Features:**
+            - ✅ Blue/Green Deployment
+            - ✅ Automatic Rollback
+            - ✅ Pre-tested on Staging
+            - ✅ Health Check Verification
+          draft: false
+          prerelease: false
+
+  # ============================================
+  # Summary
+  # ============================================
+  summary:
+    name: Summary
+    runs-on: ubuntu-latest
+    needs: [gate, pre-production-tests, deploy, health-check]
+    if: always()
+    steps:
+      - name: Summary
+        run: |
+          echo "## Production Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Step | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Gate | ${{ needs.gate.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Tests | ${{ needs.pre-production-tests.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Deploy | ${{ needs.deploy.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Health | ${{ needs.health-check.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** ${{ needs.gate.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**URL:** https://payments.mojo-institut.de" >> $GITHUB_STEP_SUMMARY

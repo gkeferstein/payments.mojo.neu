@@ -1,0 +1,73 @@
+# Docker Compose - Production Override
+# =====================================
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Domain: payments.mojo-institut.de
+
+services:
+  # ============================================================================
+  # PostgreSQL Database - Production
+  # ============================================================================
+  postgres:
+    container_name: payments-db-prod
+    ports: []  # No external ports in production
+    volumes:
+      - payments-db-prod:/var/lib/postgresql/data
+    networks:
+      - mojo-network
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '1.0'
+          memory: 512M
+
+  # ============================================================================
+  # Backend API - Production
+  # ============================================================================
+  backend:
+    image: ghcr.io/gkeferstein/payments.mojo-api:${VERSION:-latest}
+    container_name: payments-backend-prod
+    environment:
+      NODE_ENV: production
+    ports: []  # No direct ports - Traefik handles routing
+    networks:
+      - mojo-network
+    healthcheck:
+      retries: 5
+      start_period: 60s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=mojo-network"
+      # API Routes: payments.mojo-institut.de/api/*
+      - "traefik.http.routers.payments-api.rule=Host(`payments.mojo-institut.de`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.payments-api.entrypoints=websecure"
+      - "traefik.http.routers.payments-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-api.service=payments-api"
+      - "traefik.http.routers.payments-api.priority=10"
+      # Health Route: payments.mojo-institut.de/health
+      - "traefik.http.routers.payments-health.rule=Host(`payments.mojo-institut.de`) && Path(`/health`)"
+      - "traefik.http.routers.payments-health.entrypoints=websecure"
+      - "traefik.http.routers.payments-health.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-health.service=payments-api"
+      - "traefik.http.routers.payments-health.priority=20"
+      # Metrics Route (internal)
+      - "traefik.http.routers.payments-metrics.rule=Host(`payments.mojo-institut.de`) && Path(`/metrics`)"
+      - "traefik.http.routers.payments-metrics.entrypoints=websecure"
+      - "traefik.http.routers.payments-metrics.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-metrics.service=payments-api"
+      - "traefik.http.routers.payments-metrics.priority=20"
+      # Service
+      - "traefik.http.services.payments-api.loadbalancer.server.port=3000"
+
+volumes:
+  payments-db-prod:
+    name: payments-db-prod
+    driver: local
+
+networks:
+  mojo-network:
+    external: true
+    name: mojo-network
+

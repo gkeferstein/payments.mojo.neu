@@ -1,0 +1,36 @@
+# Traefik Konfiguration für lokale Entwicklung
+# Diese Datei wird nur für lokales Development verwendet
+# und hat KEINEN Einfluss auf Staging oder Production
+
+api:
+  dashboard: true
+  insecure: true  # Nur für lokale Entwicklung - Dashboard ohne Auth
+
+providers:
+  docker:
+    endpoint: "unix:///var/run/docker.sock"
+    exposedByDefault: false
+    network: mojo-local-network
+    watch: true
+  file:
+    directory: "/etc/traefik/routers"
+    watch: true
+
+entryPoints:
+  web:
+    address: ":80"
+  # websecure wird für lokale Entwicklung nicht benötigt
+  # (kann später mit mkcert für lokale HTTPS aktiviert werden)
+  # websecure:
+  #   address: ":443"
+
+# Logging
+log:
+  level: INFO
+  filePath: ""
+
+accessLog: {}
+
+# Keine TLS-Zertifikate für lokale Entwicklung
+# (optional: kann später mit mkcert für lokale HTTPS erweitert werden)
+

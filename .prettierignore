@@ -1,0 +1,9 @@
+dist/
+node_modules/
+coverage/
+.next/
+frontend/.next/
+frontend/node_modules/
+pnpm-lock.yaml
+frontend/pnpm-lock.yaml
+*.md

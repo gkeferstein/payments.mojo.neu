@@ -1,0 +1,309 @@
+name: CD Staging
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'  # z.B. v1.2.3
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image Tag to deploy (z.B. staging-1.2.3 oder staging-latest) - OHNE "v" Präfix!'
+        required: true
+        type: string
+        default: 'staging-latest'
+
+permissions:
+  contents: read
+  packages: write
+  actions: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: gkeferstein/payments.mojo-frontend
+  NODE_VERSION: '20.20.0'
+  CONTAINER_PORT: 3000
+
+jobs:
+  # ============================================
+  # Job 1: Build (bei Tag-Push und manuellem Dispatch)
+  # ============================================
+  build:
+    name: Build for Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Immer ausführen, damit Staging-spezifische Secrets beim Build eingearbeitet werden
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # Bei manuellem Dispatch: Verwende staging-latest
+            IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-latest"
+            IMAGE_LATEST="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-latest"
+            echo "📦 Manual build - using staging-latest tag"
+          else
+            # Bei Tag-Push: Extrahiere Version aus Tag
+            VERSION=${GITHUB_REF#refs/tags/}
+            SHORT_VERSION=${VERSION#v}
+            IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-${SHORT_VERSION}"
+            IMAGE_LATEST="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-latest"
+            echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+            echo "SHORT_VERSION=${SHORT_VERSION}" >> $GITHUB_OUTPUT
+            echo "📦 Version: ${VERSION} (${SHORT_VERSION})"
+          fi
+          
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "IMAGE_LATEST=${IMAGE_LATEST}" >> $GITHUB_OUTPUT
+          echo "🐳 Image: ${IMAGE_TAG}"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Configure npm for GitHub Packages
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          echo "@gkeferstein:registry=https://npm.pkg.github.com" > ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}" >> ~/.npmrc
+          echo "always-auth=true" >> ~/.npmrc
+
+      - name: Install dependencies
+        run: |
+          # Versuche npm ci, falls das fehlschlägt, verwende npm install
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: Set Staging Environment Variables
+        run: |
+          echo "NEXT_PUBLIC_API_URL=https://payments.staging.mojo-institut.de/api/v1" >> $GITHUB_ENV
+          echo "NEXT_PUBLIC_AUTH_URL=https://auth.mojo-institut.de" >> $GITHUB_ENV
+          echo "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ secrets.STAGING_CLERK_PUBLIC_KEY }}" >> $GITHUB_ENV
+          echo "✅ Staging environment variables set for build"
+
+      - name: Build application
+        run: npm run build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_API_URL="${{ env.NEXT_PUBLIC_API_URL }}" \
+            --build-arg NEXT_PUBLIC_AUTH_URL="${{ env.NEXT_PUBLIC_AUTH_URL }}" \
+            --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="${{ env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}" \
+            -t ${{ steps.version.outputs.IMAGE_TAG }} \
+            -t ${{ steps.version.outputs.IMAGE_LATEST }} \
+            .
+
+      - name: Push Docker image
+        run: |
+          docker push ${{ steps.version.outputs.IMAGE_TAG }}
+          docker push ${{ steps.version.outputs.IMAGE_LATEST }}
+
+      - name: Output image info
+        run: |
+          echo "✅ Image built and pushed:"
+          echo "   Tag: ${{ steps.version.outputs.IMAGE_TAG }}"
+          echo "   Latest: ${{ steps.version.outputs.IMAGE_LATEST }}"
+
+  # ============================================
+  # Job 2: Deploy
+  # ============================================
+  deploy:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: build
+    # NUR wenn Build erfolgreich war - nicht wenn übersprungen!
+    if: needs.build.result == 'success'
+    environment:
+      name: staging
+      url: https://staging.mojo-institut.de
+    
+    steps:
+      - name: Extract version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # Bei manuellem Start: Verwende das angegebene Image-Tag
+            INPUT_TAG="${{ github.event.inputs.image_tag }}"
+            # Entferne "v" Präfix falls vorhanden
+            if [[ "$INPUT_TAG" =~ ^v[0-9] ]]; then
+              INPUT_TAG="${INPUT_TAG#v}"
+              echo "⚠️ Warning: Removed 'v' prefix from tag. Using: ${INPUT_TAG}"
+            fi
+            # Füge "staging-" Präfix hinzu, falls nicht vorhanden
+            if [[ ! "$INPUT_TAG" =~ ^staging- ]]; then
+              INPUT_TAG="staging-${INPUT_TAG}"
+              echo "ℹ️ Added 'staging-' prefix. Using: ${INPUT_TAG}"
+            fi
+            IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${INPUT_TAG}"
+            echo "🚀 Manual deployment with image tag: ${INPUT_TAG}"
+          else
+            # Bei Tag-Push: Extrahiere Version aus Tag
+            VERSION=${GITHUB_REF#refs/tags/}
+            SHORT_VERSION=${VERSION#v}
+            IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-${SHORT_VERSION}"
+            echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+            echo "SHORT_VERSION=${SHORT_VERSION}" >> $GITHUB_OUTPUT
+            echo "📦 Tag deployment: ${VERSION} (${SHORT_VERSION})"
+          fi
+          
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "🐳 Image: ${IMAGE_TAG}"
+
+      - name: Check required secrets
+        run: |
+          MISSING=0
+          [ -z "${{ secrets.STAGING_SERVER }}" ] && echo "❌ STAGING_SERVER missing" && MISSING=1
+          [ -z "${{ secrets.STAGING_SSH_KEY }}" ] && echo "❌ STAGING_SSH_KEY missing" && MISSING=1
+          [ -z "${{ secrets.STAGING_CLERK_PUBLIC_KEY }}" ] && echo "❌ STAGING_CLERK_PUBLIC_KEY missing" && MISSING=1
+          [ $MISSING -eq 1 ] && exit 1
+          echo "✅ All secrets present"
+
+      - name: Deploy to Staging (Green/Blue)
+        uses: appleboy/ssh-action@v1.0.3
+        id: deploy
+        env:
+          IMAGE_TAG: ${{ steps.version.outputs.IMAGE_TAG }}
+          CONTAINER_PORT: ${{ env.CONTAINER_PORT }}
+          HEALTH_URL: "https://staging.payments.mojo-institut.de/landing"
+          REGISTRY: ${{ env.REGISTRY }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        with:
+          host: ${{ secrets.STAGING_SERVER }}
+          username: root
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          port: 22
+          timeout: 300s
+          command_timeout: 300s
+          envs: IMAGE_TAG,CONTAINER_PORT,HEALTH_URL,REGISTRY,GITHUB_ACTOR,GHCR_TOKEN
+          script: |
+            set -e
+            
+            echo "🔄 Starting Green/Blue Deployment"
+            echo "📦 Image: ${IMAGE_TAG}"
+            
+            # Login to GHCR
+            echo "🔐 Logging in to GHCR..."
+            echo "${GHCR_TOKEN}" | docker login ${REGISTRY} -u ${GITHUB_ACTOR} --password-stdin || {
+              echo "❌ Failed to login to GHCR"
+              exit 1
+            }
+            
+            # Determine current and new color
+            CURRENT_COLOR=$(docker ps --format "{{.Names}}" | grep "payments-frontend-" | head -1 | sed 's/payments-frontend-//' || echo "blue")
+            NEW_COLOR=$([ "$CURRENT_COLOR" = "blue" ] && echo "green" || echo "blue")
+            NEW_CONTAINER="payments-frontend-$NEW_COLOR"
+            
+            echo "🔄 Current: $CURRENT_COLOR → New: $NEW_COLOR"
+            
+            # Pull new image
+            echo "⬇️ Pulling image..."
+            docker pull "${IMAGE_TAG}" || {
+              echo "❌ Failed to pull image: ${IMAGE_TAG}"
+              echo "💡 Tip: Ensure the image exists and the tag is correct (e.g. staging-0.4.19 or staging-latest)"
+              exit 1
+            }
+            
+            # Start new container with Traefik labels
+            echo "🚀 Starting new container: $NEW_CONTAINER"
+            docker run -d \
+              --name "$NEW_CONTAINER" \
+              --network mojo-network \
+              --restart unless-stopped \
+              -l "traefik.enable=true" \
+              -l "traefik.docker.network=mojo-network" \
+              -l "traefik.http.routers.payments-frontend-staging-$NEW_COLOR.rule=Host(\`staging.payments.mojo-institut.de\`) && !PathPrefix(\`/api\`) && !Path(\`/health\`)" \
+              -l "traefik.http.routers.payments-frontend-staging-$NEW_COLOR.entrypoints=websecure" \
+              -l "traefik.http.routers.payments-frontend-staging-$NEW_COLOR.tls.certresolver=letsencrypt" \
+              -l "traefik.http.routers.payments-frontend-staging-$NEW_COLOR.priority=1" \
+              -l "traefik.http.services.payments-frontend-staging-$NEW_COLOR.loadbalancer.server.port=3000" \
+              -l "traefik.http.routers.payments-frontend-staging-$NEW_COLOR.service=payments-frontend-staging-$NEW_COLOR" \
+              "${IMAGE_TAG}" || {
+              echo "❌ Failed to start container"
+              exit 1
+            }
+            
+            # Wait for container to be ready
+            echo "⏳ Waiting for container to be ready..."
+            sleep 20
+            
+            # Health Check
+            echo "🏥 Running health check..."
+            MAX_RETRIES=15
+            RETRY_DELAY=5
+            HEALTH_CHECK_PASSED=false
+            
+            for i in $(seq 1 $MAX_RETRIES); do
+              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "${HEALTH_URL}" 2>/dev/null || echo "000")
+              
+              if [ "$HTTP_CODE" = "200" ]; then
+                echo "✅ Health check passed! (HTTP $HTTP_CODE)"
+                HEALTH_CHECK_PASSED=true
+                break
+              fi
+              
+              if [ "$i" -lt "$MAX_RETRIES" ]; then
+                echo "⚠️ Health check failed (HTTP $HTTP_CODE), retry $i/$MAX_RETRIES..."
+                sleep $RETRY_DELAY
+              fi
+            done
+            
+            if [ "$HEALTH_CHECK_PASSED" = "false" ]; then
+              echo "❌ Health check failed! Rolling back..."
+              docker stop "$NEW_CONTAINER" || true
+              docker rm "$NEW_CONTAINER" || true
+              exit 1
+            fi
+            
+            # Smoke Tests
+            echo "🧪 Running smoke tests..."
+            SMOKE_TESTS_PASSED=true
+            
+            # Test 1: Landing page
+            if ! curl -f -s --max-time 10 "${HEALTH_URL}" > /dev/null; then
+              echo "❌ Smoke test failed: Landing page not accessible"
+              SMOKE_TESTS_PASSED=false
+            fi
+            
+            # Test 2: API connectivity (if applicable)
+            # Add more smoke tests as needed
+            
+            if [ "$SMOKE_TESTS_PASSED" = "false" ]; then
+              echo "❌ Smoke tests failed! Rolling back..."
+              docker stop "$NEW_CONTAINER" || true
+              docker rm "$NEW_CONTAINER" || true
+              exit 1
+            fi
+            
+            echo "✅ Smoke tests passed!"
+            
+            # Stop old container after successful deployment
+            if [ -n "$CURRENT_COLOR" ]; then
+              OLD_CONTAINER="payments-frontend-$CURRENT_COLOR"
+              if docker ps -a --format "{{.Names}}" | grep -q "^${OLD_CONTAINER}$"; then
+                echo "🛑 Stopping old container: $OLD_CONTAINER"
+                docker stop "$OLD_CONTAINER" || true
+                sleep 5
+                docker rm "$OLD_CONTAINER" || true
+              fi
+            fi
+            
+            echo "✅ Deployment successful! New container: $NEW_CONTAINER"

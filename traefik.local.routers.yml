@@ -1,0 +1,54 @@
+# Traefik File Provider - Lokale Entwicklung
+# Routing zu lokalen Services (ohne Docker) mit Hot Reload
+# Exakt identische Struktur wie Staging/Production
+
+http:
+  routers:
+    # API Routes - payments.localhost/api
+    payments-api-local:
+      rule: "Host(`payments.localhost`) && PathPrefix(`/api`)"
+      entryPoints:
+        - web
+      service: payments-api-local
+      priority: 10
+
+    # Health Check - payments.localhost/health
+    payments-health-local:
+      rule: "Host(`payments.localhost`) && Path(`/health`)"
+      entryPoints:
+        - web
+      service: payments-api-local
+      priority: 20
+
+    # Frontend Routes - payments.localhost (exclude /api and /health)
+    payments-frontend-local:
+      rule: "Host(`payments.localhost`) && !PathPrefix(`/api`) && !Path(`/health`)"
+      entryPoints:
+        - web
+      service: payments-frontend-local
+      priority: 1
+
+    # Landing Page - payments.localhost/landing (Teil des Frontends, nicht separater Service)
+    # Wird von payments-frontend-local gehandhabt (höhere Priorität)
+
+  services:
+    # Backend API Service - läuft lokal auf Port 3000 (Hot Reload)
+    payments-api-local:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3000"
+
+    # Frontend Service - läuft lokal auf Port 3001 (Hot Reload)
+    payments-frontend-local:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3001"
+
+
+  middlewares:
+    # Strip /api prefix für Backend
+    strip-api-prefix:
+      stripPrefix:
+        prefixes:
+          - "/api"
+

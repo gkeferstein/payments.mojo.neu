@@ -1,0 +1,57 @@
+# Lokale Server-Konvention für payments.mojo
+
+## Port-Zuweisung
+
+**Standard-Ports für lokale Entwicklung:**
+
+- **Backend (API):** Port `3000`
+  - Health Check: `http://localhost:3000/health`
+  - API Base URL: `http://localhost:3000/api/v1`
+
+- **Frontend (Next.js Admin):** Port `3001`
+  - Frontend URL: `http://localhost:3001`
+  - API Proxy: Konfiguriert über `NEXT_PUBLIC_API_URL`
+
+## Environment-Variablen
+
+### Backend (.env im Root-Verzeichnis)
+```bash
+PORT=3000
+NODE_ENV=development
+# ... weitere Variablen
+```
+
+### Frontend (order-hub-admin/.env.local)
+```bash
+PORT=3001
+NEXT_PUBLIC_API_URL=http://localhost:3000/api/v1
+# ... weitere Variablen
+```
+
+## Start-Befehle
+
+### Backend starten
+```bash
+cd /Users/g/MOJO/payments.mojo
+PORT=3000 npm run dev
+```
+
+### Frontend starten
+```bash
+cd /Users/g/MOJO/payments.mojo/order-hub-admin
+PORT=3001 npm run dev
+```
+
+## URLs
+
+- Frontend: http://localhost:3001
+- Backend API: http://localhost:3000/api/v1
+- Backend Health: http://localhost:3000/health
+
+## Hinweise
+
+- Diese Konvention gilt **nur für lokale Entwicklung**
+- Für Docker-basierte Entwicklung siehe `docker-compose.local.yml`
+- Port-Konflikte: Prüfe mit `lsof -i -P | grep LISTEN | grep -E ":(3000|3001)"`
+- Diese Datei ist in `.gitignore` aufgenommen - jeder Entwickler kann seine eigene lokale Konvention haben
+

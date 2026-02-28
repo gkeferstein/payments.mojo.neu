@@ -1,0 +1,48 @@
+http:
+  routers:
+    # API Routes - payments.localhost/api
+    payments-api-local:
+      rule: "Host(`payments.localhost`) && PathPrefix(`/api`)"
+      entryPoints:
+        - web
+      service: payments-api-local
+      priority: 10
+      # No middleware - backend expects full /api/v1 path
+
+    # Health Check - payments.localhost/health
+    payments-health-local:
+      rule: "Host(`payments.localhost`) && Path(`/health`)"
+      entryPoints:
+        - web
+      service: payments-api-local
+      priority: 20
+
+    # Frontend Routes - payments.localhost (exclude /api and /health)
+    payments-frontend-local:
+      rule: "Host(`payments.localhost`) && !PathPrefix(`/api`) && !Path(`/health`)"
+      entryPoints:
+        - web
+      service: payments-frontend-local
+      priority: 1
+
+  services:
+    # Backend API Service - läuft lokal auf Port 3000 (Hot Reload)
+    # Start: cd . && PORT=3000 npm run dev
+    payments-api-local:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3000"
+
+    # Frontend Service - läuft lokal auf Port 3001 (Hot Reload)
+    # Start: cd order-hub-admin && PORT=3001 npm run dev
+    payments-frontend-local:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3001"
+
+  middlewares:
+    # Strip /api prefix für Backend (nicht verwendet, da backend /api/v1 erwartet)
+    strip-api-prefix:
+      stripPrefix:
+        prefixes:
+          - "/api"

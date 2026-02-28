@@ -1,0 +1,188 @@
+/**
+ * MOJO Design System - CSS Design Tokens
+ * 
+ * This file defines all CSS custom properties (variables) for the design system.
+ * Import this file in your app's global CSS to use the tokens.
+ */
+
+/* Google Fonts Import */
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&display=swap');
+
+:root {
+  /* ═══════════════════════════════════════════════════════════════════════════
+     LIGHT MODE (DEFAULT)
+     ═══════════════════════════════════════════════════════════════════════════ */
+
+  /* Base Colors - Light Mode */
+  --background: 0 0% 100%;
+  --foreground: 0 0% 3.9%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 3.9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 3.9%;
+  --primary: 142 71% 63%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 96%;
+  --secondary-foreground: 0 0% 9%;
+  --muted: 0 0% 96%;
+  --muted-foreground: 0 0% 45%;
+  --accent: 271 68% 52%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 90%;
+  --input: 0 0% 90%;
+  --ring: 142 71% 63%;
+
+  /* Surface Colors - Light Mode */
+  --surface: 0 0% 98%;
+  --surface-elevated: 0 0% 100%;
+
+  /* MOJO Primary Colors */
+  --mojo-primary: #66dd99;
+  --mojo-primary-dark: #44cc88;
+  --mojo-primary-darker: #22bb77;
+  --mojo-primary-light: rgba(102, 221, 153, 0.15);
+
+  /* MOJO Accent Colors */
+  --mojo-accent: #873acf;
+  --mojo-accent-dark: #6b2ea6;
+  --mojo-accent-light: rgba(135, 58, 207, 0.15);
+
+  /* Semantic Colors */
+  --mojo-success: #059669;
+  --mojo-success-light: rgba(5, 150, 105, 0.15);
+  --mojo-error: #dc2626;
+  --mojo-error-light: rgba(220, 38, 38, 0.15);
+  --mojo-warning: #f59e0b;
+  --mojo-warning-light: rgba(245, 158, 11, 0.15);
+  --mojo-info: #3b82f6;
+  --mojo-info-light: rgba(59, 130, 246, 0.15);
+
+  /* Glassmorphism - Light Mode */
+  --mojo-glass-bg: rgba(255, 255, 255, 0.7);
+  --mojo-glass-bg-strong: rgba(255, 255, 255, 0.85);
+  --mojo-glass-bg-subtle: rgba(255, 255, 255, 0.5);
+  --mojo-glass-border: rgba(102, 221, 153, 0.2);
+  --mojo-glass-border-subtle: rgba(255, 255, 255, 0.3);
+  --mojo-glass-border-strong: rgba(102, 221, 153, 0.4);
+  --mojo-glass-blur: 12px;
+  --mojo-glass-blur-strong: 20px;
+  --mojo-glass-blur-subtle: 8px;
+
+  /* Page Background - Light Mode */
+  --mojo-page-bg: #f8fafc;
+  --mojo-page-gradient: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #f8fafc 100%);
+
+  /* Gradient Orbs - Light Mode */
+  --mojo-orb-green: #66dd99;
+  --mojo-orb-purple: #873acf;
+  --mojo-orb-cyan: #3aaed8;
+  --mojo-orb-opacity-1: 0.3;
+  --mojo-orb-opacity-2: 0.25;
+  --mojo-orb-opacity-3: 0.2;
+
+  /* Noise Overlay */
+  --mojo-noise-opacity: 0.02;
+
+  /* Shadows - Light Mode */
+  --mojo-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --mojo-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --mojo-shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --mojo-shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --mojo-shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --mojo-shadow-primary: 0 4px 12px rgba(102, 221, 153, 0.3);
+  --mojo-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.1);
+
+  /* Scrollbar - Light Mode */
+  --mojo-scrollbar-track: rgba(0, 0, 0, 0.05);
+  --mojo-scrollbar-thumb: rgba(102, 221, 153, 0.4);
+  --mojo-scrollbar-thumb-hover: rgba(102, 221, 153, 0.6);
+
+  /* Selection */
+  --mojo-selection-bg: rgba(102, 221, 153, 0.3);
+
+  /* Typography */
+  --font-sans: 'Instrument Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+
+  /* Border Radius */
+  --radius: 0.5rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.125rem;
+  --radius-full: 9999px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DARK MODE
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.dark {
+  /* Base Colors - Dark Mode */
+  --background: 0 0% 3.9%;
+  --foreground: 0 0% 98%;
+  --card: 0 0% 6%;
+  --card-foreground: 0 0% 98%;
+  --popover: 0 0% 6%;
+  --popover-foreground: 0 0% 98%;
+  --primary: 142 71% 63%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 14%;
+  --secondary-foreground: 0 0% 98%;
+  --muted: 0 0% 14%;
+  --muted-foreground: 0 0% 63%;
+  --accent: 271 68% 52%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 62% 50%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 0 0% 14%;
+  --input: 0 0% 14%;
+  --ring: 142 71% 63%;
+
+  /* Surface Colors - Dark Mode */
+  --surface: 0 0% 6%;
+  --surface-elevated: 0 0% 9%;
+
+  /* Glassmorphism - Dark Mode */
+  --mojo-glass-bg: rgba(255, 255, 255, 0.05);
+  --mojo-glass-bg-strong: rgba(255, 255, 255, 0.08);
+  --mojo-glass-bg-subtle: rgba(255, 255, 255, 0.03);
+  --mojo-glass-border: rgba(102, 221, 153, 0.15);
+  --mojo-glass-border-subtle: rgba(255, 255, 255, 0.08);
+  --mojo-glass-border-strong: rgba(102, 221, 153, 0.25);
+  --mojo-glass-blur: 16px;
+  --mojo-glass-blur-strong: 24px;
+  --mojo-glass-blur-subtle: 10px;
+
+  /* Page Background - Dark Mode */
+  --mojo-page-bg: #030303;
+  --mojo-page-gradient: linear-gradient(135deg, #030303 0%, #0a0a0a 50%, #050505 100%);
+
+  /* Gradient Orbs - Dark Mode (more vibrant) */
+  --mojo-orb-opacity-1: 0.4;
+  --mojo-orb-opacity-2: 0.35;
+  --mojo-orb-opacity-3: 0.25;
+
+  /* Noise Overlay - Dark Mode */
+  --mojo-noise-opacity: 0.03;
+
+  /* Shadows - Dark Mode (with subtle glow) */
+  --mojo-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --mojo-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.3);
+  --mojo-shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.3);
+  --mojo-shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.3), 0 0 40px rgba(102, 221, 153, 0.05);
+  --mojo-shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.4), 0 8px 10px -6px rgb(0 0 0 / 0.3), 0 0 60px rgba(102, 221, 153, 0.08);
+  --mojo-shadow-primary: 0 4px 12px rgba(102, 221, 153, 0.4);
+  --mojo-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.3), 0 0 40px rgba(102, 221, 153, 0.05);
+
+  /* Scrollbar - Dark Mode */
+  --mojo-scrollbar-track: rgba(255, 255, 255, 0.03);
+  --mojo-scrollbar-thumb: rgba(102, 221, 153, 0.3);
+  --mojo-scrollbar-thumb-hover: rgba(102, 221, 153, 0.5);
+
+  /* Selection - Dark Mode */
+  --mojo-selection-bg: rgba(102, 221, 153, 0.35);
+}

@@ -1,0 +1,244 @@
+[
+  {
+    "id": "6f9ef2f",
+    "hash": "6f9ef2f54252cfc76535e16e7dfa732854c2d5c4",
+    "type": "improvement",
+    "subject": " KISS-Optimierungen - Types konsolidiert, veraltete Tests entfernt, Abhängigkeiten bereinigt",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-13 17:43:57 +0700"
+  }
+,
+  {
+    "id": "56736e8",
+    "hash": "56736e803a4748d377104a75afcfa9f21a037348",
+    "type": "fix",
+    "subject": " React-Fehler behoben",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-12 13:07:38 +0700"
+  }
+,
+  {
+    "id": "30310ae",
+    "hash": "30310ae1c87e8f51cd4a5f813812cdf950f2784d",
+    "type": "improvement",
+    "subject": " Entferne @gkeferstein/design Abhängigkeit - KISS",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-12 12:11:22 +0700"
+  }
+,
+  {
+    "id": "9b64530",
+    "hash": "9b64530f181a60146ca9e78b42ce0978484dac96",
+    "type": "improvement",
+    "subject": " Optimize React Query caching strategy",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-11 21:49:55 +0700"
+  }
+,
+  {
+    "id": "9210aca",
+    "hash": "9210acab1d136f064c05fff719fdbce033edd5e2",
+    "type": "fix",
+    "subject": " Logout korrekt implementieren und User-Daten-Anzeige",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-11 21:37:17 +0700"
+  }
+,
+  {
+    "id": "711660e",
+    "hash": "711660e9636cb35f8f145fe5a56ce61ca3e0f1ba",
+    "type": "fix",
+    "subject": " Remove Service Worker and fix Clerk configuration",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-11 16:48:19 +0700"
+  }
+,
+  {
+    "id": "034321b",
+    "hash": "034321bc1d8078db5f4dba411c3b1ae9f2991193",
+    "type": "feature",
+    "subject": " Vereinfachungen und Optimierungen",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-11 10:55:23 +0700"
+  }
+,
+  {
+    "id": "9ff1c2f",
+    "hash": "9ff1c2fee4228d9cc54d2534463311776d333541",
+    "type": "feature",
+    "subject": " Nahtlose Login/Logout UX Implementation",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-10 19:00:43 +0700"
+  }
+,
+  {
+    "id": "eb9986b",
+    "hash": "eb9986bd1dec9339052bd818f8a469da50820ba8",
+    "type": "feature",
+    "subject": " Integrate PaymentsMojoLogo branding component",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-10 10:57:58 +0700"
+  }
+,
+  {
+    "id": "6522964",
+    "hash": "6522964dac5be62896bbdae031ec3aaa8e86fee5",
+    "type": "improvement",
+    "subject": " Tech-Stack Standardisierung - Node 20.20.0, Next.js 15.4.7, pnpm 9.15.0, Webpack",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-08 23:20:23 +0700"
+  }
+,
+  {
+    "id": "15a3400",
+    "hash": "15a340072492b7e31c16a016ecc6fcd7b4055744",
+    "type": "fix",
+    "subject": " .npmrc korrigiert - Token entfernt, nur Registry",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-08 21:49:39 +0700"
+  }
+,
+  {
+    "id": "5f55aa6",
+    "hash": "5f55aa65af93a5e03e52d294c65c9d416c0cb46a",
+    "type": "fix",
+    "subject": " @gkeferstein/design resolution mit Webpack",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-08 20:37:03 +0700"
+  }
+,
+  {
+    "id": "f247e06",
+    "hash": "f247e069207e56ec87dc579d8a38d70784a7b418",
+    "type": "other",
+    "subject": "test: Alle Tests behoben und funktionsfähig gemacht",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-08 10:35:14 +0700"
+  }
+,
+  {
+    "id": "235a58a",
+    "hash": "235a58a35e664d2b3b8cbf61905837cc16799f7f",
+    "type": "feature",
+    "subject": " Steuerberater Partner-Programm - Landingpage & Dokumentation",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-08 07:15:15 +0700"
+  }
+,
+  {
+    "id": "33f86d1",
+    "hash": "33f86d1171444c0a4df2a3482b0f38ad840dcafe",
+    "type": "documentation",
+    "subject": " MOJO Token Dokumentation hinzugefügt",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-07 21:37:49 +0700"
+  }
+,
+  {
+    "id": "a33bca4",
+    "hash": "a33bca4956c00cb6c559558945bbab6f3819417b",
+    "type": "feature",
+    "subject": " KISS - read is_platform_admin from JWT token",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-07 20:20:54 +0700"
+  }
+,
+  {
+    "id": "e9728c3",
+    "hash": "e9728c361fd11a705976e45336679e54b887990d",
+    "type": "fix",
+    "subject": " KISS SSR fixes - mounted state, remove @mojo/auth-client",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-07 19:14:32 +0700"
+  }
+,
+  {
+    "id": "a3b7634",
+    "hash": "a3b7634b5957f2727ad0ce8e51296a887e208acf",
+    "type": "other",
+    "subject": "Fix: Normalisiere post_login_redirect_url und ignoriere .well-known Routen",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-07 10:00:27 +0700"
+  }
+,
+  {
+    "id": "194ee95",
+    "hash": "194ee954f6c604b9bd774d18146564928604703a",
+    "type": "feature",
+    "subject": " Platform Admin View mit Parent Stripe Account Support",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-07 08:49:30 +0700"
+  }
+,
+  {
+    "id": "af4b0be",
+    "hash": "af4b0bedd2bdac08335edd72ccefada2748ff104",
+    "type": "feature",
+    "subject": " Standardisierung Login/Logout & Token-Handling",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-07 08:31:34 +0700"
+  }
+,
+  {
+    "id": "fa7a191",
+    "hash": "fa7a19147b3b37a72818b53429b8e41a48682838",
+    "type": "other",
+    "subject": "Entferne Farbverläufe aus Überschriften und nutze einfache Farben",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 23:05:25 +0700"
+  }
+,
+  {
+    "id": "9358fac",
+    "hash": "9358fac08519ec12472e520839eccc64e255a26e",
+    "type": "documentation",
+    "subject": " Update env.example with auth.mojo URL documentation",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 22:38:39 +0700"
+  }
+,
+  {
+    "id": "e6a9328",
+    "hash": "e6a93285db608d129c926779fe76a119b7cce865",
+    "type": "feature",
+    "subject": " Mock-Backend erweitert für Export-Funktionen und Detail-Seiten",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 22:03:54 +0700"
+  }
+,
+  {
+    "id": "a4f7bef",
+    "hash": "a4f7bef7c7eaf9e1dafd1d0669b008b995f45f21",
+    "type": "feature",
+    "subject": " Add waitlist integration for registration flow",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 18:03:33 +0700"
+  }
+,
+  {
+    "id": "f8225b5",
+    "hash": "f8225b51f696caa7344ef22d3f02c5de3821e7d9",
+    "type": "feature",
+    "subject": " Implement custom signup and app registration flows",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 16:15:29 +0700"
+  }
+,
+  {
+    "id": "0a65d8b",
+    "hash": "0a65d8b7d1205722529f5d9ba78118f360149e99",
+    "type": "other",
+    "subject": "ci: Add complete staging deployment pipeline",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 09:37:40 +0700"
+  }
+,
+  {
+    "id": "46b4118",
+    "hash": "46b41186341e97161d236e0c530103b23afed076",
+    "type": "other",
+    "subject": "Initial commit: payments.mojo.frontend",
+    "author": "Gerrit Keferstein",
+    "date": "2026-01-06 09:35:45 +0700"
+  }
+]

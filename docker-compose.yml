@@ -1,0 +1,107 @@
+# Docker Compose - payments.mojo
+# ========================================
+# Development: docker compose up -d
+# Production:  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  # ============================================================================
+  # PostgreSQL Database
+  # ============================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: payments-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-order_hub}
+      POSTGRES_USER: ${DB_USER:-order_hub_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change_me_in_production}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - payments-db:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"  # Exposed for local development (Standard: 5432)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-order_hub_user} -d ${DB_NAME:-order_hub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - payments-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  # ============================================================================
+  # Backend API (Express/Node.js)
+  # ============================================================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        - NPM_TOKEN=${NPM_TOKEN}
+    container_name: payments-backend
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3000
+      # Database
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-order_hub}
+      DB_USER: ${DB_USER:-order_hub_user}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me_in_production}
+      DB_SSL: ${DB_SSL:-false}
+      # Security
+      API_KEY_SECRET: ${API_KEY_SECRET:-dev-secret-change-in-production}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-dev-encryption-key-change-in-production}
+      CALLBACK_SECRET: ${CALLBACK_SECRET:-dev-secret-change-in-production}
+      SERVICE_API_KEY: ${SERVICE_API_KEY:-}
+      # External Services
+      AUTH_MOJO_URL: ${AUTH_MOJO_URL:-https://auth.mojo-institut.de}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      # Rate Limiting
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-900000}
+      RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-100}
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+      - ./invoices:/app/invoices
+      - ./statements:/app/statements
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+    networks:
+      - payments-network
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+
+volumes:
+  payments-db:
+    name: payments-db
+    driver: local
+
+networks:
+  payments-network:
+    name: payments-network
+    driver: bridge

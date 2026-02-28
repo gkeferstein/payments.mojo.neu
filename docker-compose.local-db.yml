@@ -1,0 +1,45 @@
+# Docker Compose - Nur Datenbank für lokale Entwicklung
+# 
+# Startet nur PostgreSQL für lokale Entwicklung
+# Backend läuft lokal mit Hot Reload (pnpm run dev)
+#
+# Portkonventionen: Siehe /MOJO/PORT-CONVENTIONS.md
+# Database: Port 5432 (Host) -> 5432 (Container)
+# 
+# Verwendung:
+#   docker compose -f docker-compose.local-db.yml up -d
+#
+# Backend lokal starten:
+#   DB_HOST=localhost DB_PORT=5432 pnpm run dev
+
+services:
+  # PostgreSQL Database - Port 5432 (Standard)
+  postgres:
+    image: postgres:15-alpine
+    container_name: payments-db-local
+    environment:
+      POSTGRES_USER: ${DB_USER:-order_hub_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local_dev_password_123}
+      POSTGRES_DB: ${DB_NAME:-order_hub}
+    volumes:
+      - payments-db-local:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"  # Standard: 5432, kann auf 5433 geändert werden wenn Port belegt
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-order_hub_user} -d ${DB_NAME:-order_hub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - mojo-network
+
+volumes:
+  payments-db-local:
+    name: payments-db-local
+    driver: local
+
+networks:
+  mojo-network:
+    external: true
+    name: mojo-network

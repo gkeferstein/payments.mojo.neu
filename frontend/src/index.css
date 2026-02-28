@@ -1,0 +1,19 @@
+/* Import MOJO Design System Tokens (CSS Variables) */
+@import './tokens.css';
+
+/* Import MOJO Design System Styles */
+@import '@gkeferstein/design/styles';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--mojo-font-family);
+  }
+}

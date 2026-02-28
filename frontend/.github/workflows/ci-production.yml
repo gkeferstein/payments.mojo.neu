@@ -1,0 +1,285 @@
+name: Deploy to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (z.B. v1.2.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+  actions: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: gkeferstein/payments.mojo-frontend
+  NODE_VERSION: '20.20.0'
+  CONTAINER_PORT: 3001
+
+jobs:
+  # ============================================
+  # Job 1: Build
+  # ============================================
+  build:
+    name: Build for Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.version }}
+
+      - name: Extract version
+        id: version
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          if [[ ! "$VERSION" =~ ^v ]]; then
+            VERSION="v${VERSION}"
+          fi
+          SHORT_VERSION=${VERSION#v}
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production-${SHORT_VERSION}"
+          IMAGE_LATEST="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production-latest"
+          
+          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+          echo "SHORT_VERSION=${SHORT_VERSION}" >> $GITHUB_OUTPUT
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "image_latest=${IMAGE_LATEST}" >> $GITHUB_OUTPUT
+          
+          echo "📦 Version: ${VERSION} (${SHORT_VERSION})"
+          echo "🐳 Image: ${IMAGE_TAG}"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Configure npm for GitHub Packages
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          echo "@gkeferstein:registry=https://npm.pkg.github.com" > ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}" >> ~/.npmrc
+          echo "always-auth=true" >> ~/.npmrc
+
+      - name: Install dependencies
+        run: |
+          # Versuche npm ci, falls das fehlschlägt, verwende npm install
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: Set Production Environment Variables
+        run: |
+          echo "NEXT_PUBLIC_API_URL=https://payments.mojo-institut.de/api" >> $GITHUB_ENV
+          echo "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ secrets.PRODUCTION_CLERK_PUBLIC_KEY }}" >> $GITHUB_ENV
+
+      - name: Build application
+        run: npm run build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_API_URL=${{ env.NEXT_PUBLIC_API_URL }} \
+            --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }} \
+            -t ${{ steps.version.outputs.image_tag }} \
+            -t ${{ steps.version.outputs.image_latest }} \
+            .
+
+      - name: Push Docker image
+        run: |
+          docker push ${{ steps.version.outputs.image_tag }}
+          docker push ${{ steps.version.outputs.image_latest }}
+
+      - name: Output image info
+        run: |
+          echo "✅ Image built and pushed:"
+          echo "   Tag: ${{ steps.version.outputs.IMAGE_TAG }}"
+          echo "   Latest: ${{ steps.version.outputs.IMAGE_LATEST }}"
+
+  # ============================================
+  # Job 2: Deploy (läuft nur wenn build erfolgreich)
+  # ============================================
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: build
+    environment:
+      name: production
+      url: https://payments.mojo-institut.de
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract version
+        id: version
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          if [[ ! "$VERSION" =~ ^v ]]; then
+            VERSION="v${VERSION}"
+          fi
+          SHORT_VERSION=${VERSION#v}
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production-${SHORT_VERSION}"
+          
+          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+          echo "SHORT_VERSION=${SHORT_VERSION}" >> $GITHUB_OUTPUT
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+
+      - name: Check required secrets
+        run: |
+          MISSING=0
+          [ -z "${{ secrets.PRODUCTION_SERVER }}" ] && echo "❌ PRODUCTION_SERVER missing" && MISSING=1
+          [ -z "${{ secrets.PRODUCTION_SSH_KEY }}" ] && echo "❌ PRODUCTION_SSH_KEY missing" && MISSING=1
+          [ -z "${{ secrets.PRODUCTION_CLERK_PUBLIC_KEY }}" ] && echo "❌ PRODUCTION_CLERK_PUBLIC_KEY missing" && MISSING=1
+          [ $MISSING -eq 1 ] && exit 1
+          echo "✅ All secrets present"
+
+      - name: Test SSH connection
+        run: |
+          echo "🔍 Testing SSH connection to production server..."
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PRODUCTION_SSH_KEY }}" > ~/.ssh/prod_key
+          chmod 600 ~/.ssh/prod_key
+          
+          if timeout 10 ssh -i ~/.ssh/prod_key -o StrictHostKeyChecking=no -o ConnectTimeout=10 -p 2222 github@${{ secrets.PRODUCTION_SERVER }} "echo 'Connection successful'" 2>&1; then
+            echo "✅ SSH connection test successful"
+          else
+            echo "❌ SSH connection test failed!"
+            echo "   Please check:"
+            echo "   1. Is the server reachable?"
+            echo "   2. Is port 2222 open in the firewall?"
+            echo "   3. Is the user 'github' configured on the server?"
+            echo "   4. Is the SSH key correct in PRODUCTION_SSH_KEY secret?"
+            rm -f ~/.ssh/prod_key
+            exit 1
+          fi
+          rm -f ~/.ssh/prod_key
+
+      - name: Deploy to Production (Green/Blue)
+        uses: appleboy/ssh-action@v1.0.3
+        id: deploy
+        env:
+          IMAGE_TAG: ${{ steps.version.outputs.IMAGE_TAG }}
+          CONTAINER_PORT: ${{ env.CONTAINER_PORT }}
+          HEALTH_URL: "https://payments.mojo-institut.de/landing"
+        with:
+          host: ${{ secrets.PRODUCTION_SERVER }}
+          username: github
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          port: 2222
+          timeout: 300s
+          command_timeout: 300s
+          envs: IMAGE_TAG,CONTAINER_PORT,HEALTH_URL
+          script: |
+            set -e
+            
+            echo "🔄 Starting Green/Blue Deployment"
+            echo "📦 Image: ${IMAGE_TAG}"
+            
+            # Determine current and new color
+            CURRENT_COLOR=$(docker ps --format "{{.Names}}" | grep "payments-frontend-" | head -1 | sed 's/payments-frontend-//' || echo "blue")
+            NEW_COLOR=$([ "$CURRENT_COLOR" = "blue" ] && echo "green" || echo "blue")
+            NEW_CONTAINER="payments-frontend-$NEW_COLOR"
+            
+            echo "🔄 Current: $CURRENT_COLOR → New: $NEW_COLOR"
+            
+            # Pull new image
+            echo "⬇️ Pulling image..."
+            docker pull "${IMAGE_TAG}" || {
+              echo "❌ Failed to pull image"
+              exit 1
+            }
+            
+            # Start new container
+            echo "🚀 Starting new container: $NEW_CONTAINER"
+            docker run -d \
+              --name "$NEW_CONTAINER" \
+              --network mojo-network \
+              -p ${CONTAINER_PORT}:${CONTAINER_PORT} \
+              --restart unless-stopped \
+              "${IMAGE_TAG}" || {
+              echo "❌ Failed to start container"
+              exit 1
+            }
+            
+            # Wait for container to be ready
+            echo "⏳ Waiting for container to be ready..."
+            sleep 20
+            
+            # Health Check
+            echo "🏥 Running health check..."
+            MAX_RETRIES=15
+            RETRY_DELAY=5
+            HEALTH_CHECK_PASSED=false
+            
+            for i in $(seq 1 $MAX_RETRIES); do
+              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "${HEALTH_URL}" 2>/dev/null || echo "000")
+              
+              if [ "$HTTP_CODE" = "200" ]; then
+                echo "✅ Health check passed! (HTTP $HTTP_CODE)"
+                HEALTH_CHECK_PASSED=true
+                break
+              fi
+              
+              if [ "$i" -lt "$MAX_RETRIES" ]; then
+                echo "⚠️ Health check failed (HTTP $HTTP_CODE), retry $i/$MAX_RETRIES..."
+                sleep $RETRY_DELAY
+              fi
+            done
+            
+            if [ "$HEALTH_CHECK_PASSED" = "false" ]; then
+              echo "❌ Health check failed! Rolling back..."
+              docker stop "$NEW_CONTAINER" || true
+              docker rm "$NEW_CONTAINER" || true
+              exit 1
+            fi
+            
+            # Smoke Tests
+            echo "🧪 Running smoke tests..."
+            SMOKE_TESTS_PASSED=true
+            
+            # Test 1: Landing page
+            if ! curl -f -s --max-time 10 "${HEALTH_URL}" > /dev/null; then
+              echo "❌ Smoke test failed: Landing page not accessible"
+              SMOKE_TESTS_PASSED=false
+            fi
+            
+            # Test 2: API connectivity (if applicable)
+            # Add more smoke tests as needed
+            
+            if [ "$SMOKE_TESTS_PASSED" = "false" ]; then
+              echo "❌ Smoke tests failed! Rolling back..."
+              docker stop "$NEW_CONTAINER" || true
+              docker rm "$NEW_CONTAINER" || true
+              exit 1
+            fi
+            
+            echo "✅ Smoke tests passed!"
+            
+            # Stop old container after successful deployment
+            if [ -n "$CURRENT_COLOR" ]; then
+              OLD_CONTAINER="payments-frontend-$CURRENT_COLOR"
+              if docker ps -a --format "{{.Names}}" | grep -q "^${OLD_CONTAINER}$"; then
+                echo "🛑 Stopping old container: $OLD_CONTAINER"
+                docker stop "$OLD_CONTAINER" || true
+                sleep 5
+                docker rm "$OLD_CONTAINER" || true
+              fi
+            fi
+            
+            echo "✅ Deployment successful! New container: $NEW_CONTAINER"

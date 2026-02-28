@@ -1,0 +1,95 @@
+# Docker Compose - Staging Environment
+# =====================================
+# Usage: docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
+# Domain: payments.staging.mojo-institut.de
+#
+# Hinweis: Dieses File wird primär als Referenz verwendet.
+# Das eigentliche Deployment erfolgt über CI/CD mit docker run Befehlen.
+
+services:
+  # ============================================================================
+  # PostgreSQL Database - Staging
+  # ============================================================================
+  postgres:
+    container_name: payments-db-staging
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-payments}
+      POSTGRES_USER: ${DB_USER:-payments_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-staging_password_change_me}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - payments-db-staging:/var/lib/postgresql/data
+    networks:
+      - mojo-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-payments_user} -d ${DB_NAME:-payments}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  # ============================================================================
+  # Backend API - Staging
+  # ============================================================================
+  backend:
+    image: ghcr.io/gkeferstein/payments.mojo-api:${VERSION:-main-latest}
+    container_name: payments-backend-staging
+    env_file:
+      - .env.staging
+    environment:
+      NODE_ENV: staging
+      APP_ENV: staging
+      PORT: 3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mojo-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=mojo-network"
+      # API Routes: payments.staging.mojo-institut.de/api/*
+      - "traefik.http.routers.payments-api-staging.rule=Host(`payments.staging.mojo-institut.de`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.payments-api-staging.entrypoints=websecure"
+      - "traefik.http.routers.payments-api-staging.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-api-staging.priority=10"
+      # Health Route
+      - "traefik.http.routers.payments-health-staging.rule=Host(`payments.staging.mojo-institut.de`) && Path(`/health`)"
+      - "traefik.http.routers.payments-health-staging.entrypoints=websecure"
+      - "traefik.http.routers.payments-health-staging.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-health-staging.priority=20"
+      # Metrics Route
+      - "traefik.http.routers.payments-metrics-staging.rule=Host(`payments.staging.mojo-institut.de`) && Path(`/metrics`)"
+      - "traefik.http.routers.payments-metrics-staging.entrypoints=websecure"
+      - "traefik.http.routers.payments-metrics-staging.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-metrics-staging.priority=20"
+      # Service
+      - "traefik.http.services.payments-api-staging.loadbalancer.server.port=3000"
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+volumes:
+  payments-db-staging:
+    name: payments-db-staging
+    driver: local
+
+networks:
+  mojo-network:
+    external: true
+    name: mojo-network

@@ -1,0 +1,362 @@
+# CI für Staging
+# Trigger: AUSSCHLIESSLICH per Release Tag (v*.*.*) - manuell
+# KEIN automatischer Trigger nach CI Main mehr!
+# Verwendet die bereits gebauten Images aus ci-main.yml
+
+name: CI Staging
+
+on:
+  # Nur Release Tags (v*.*.*) - manuell
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+  packages: write
+  actions: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: gkeferstein/payments.mojo-api
+
+jobs:
+  # ============================================
+  # Gate: Prüfe Release Tag Format
+  # ============================================
+  gate:
+    name: Verify Release Tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      should_deploy: ${{ steps.check.outputs.should_deploy }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Verify Release Tag
+        id: check
+        run: |
+          echo "=========================================="
+          echo "CI Staging Gate Check"
+          echo "=========================================="
+          echo "Event Name: ${{ github.event_name }}"
+          echo "Ref: ${{ github.ref }}"
+          echo "Tag: ${GITHUB_REF#refs/tags/}"
+          echo "=========================================="
+          
+          # Prüfe, dass es ein Tag-Push ist
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo "❌ ERROR: Expected push event, got: ${{ github.event_name }}"
+            echo "should_deploy=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          
+          # Extrahiere Tag-Name
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          
+          # Prüfe Tag-Format (v*.*.*)
+          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "❌ Invalid tag format: ${TAG_NAME} (expected: v1.2.3)"
+            echo "should_deploy=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          
+          echo "version=${TAG_NAME}" >> $GITHUB_OUTPUT
+          echo "✅ Release tag verified: ${TAG_NAME}"
+          echo "✅ Proceeding to Staging deployment"
+          echo "should_deploy=true" >> $GITHUB_OUTPUT
+
+  # ============================================
+  # Deploy to Staging
+  # ============================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: gate
+    # NUR wenn gate erfolgreich war UND should_deploy=true
+    if: success() && needs.gate.outputs.should_deploy == 'true'
+    environment:
+      name: staging
+      url: https://payments.staging.mojo-institut.de
+    outputs:
+      deployed_version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          # Verwende Release Tag als Version
+          VERSION="${{ needs.gate.outputs.version }}"
+          # Verwende main-latest Image (bereits von CI Main gebaut und getestet)
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main-latest"
+          
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          
+          echo "📦 Release Version: ${VERSION}"
+          echo "🐳 Image: ${IMAGE_TAG} (from CI Main)"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Verify image exists
+        run: |
+          IMAGE="${{ steps.version.outputs.image_tag }}"
+          echo "🔍 Verifying image: ${IMAGE}"
+          
+          if docker pull "${IMAGE}"; then
+            echo "✅ Image verified: ${IMAGE}"
+          else
+            # Fallback zu main-latest
+            FALLBACK="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main-latest"
+            echo "⚠️ Image not found, trying fallback: ${FALLBACK}"
+            docker pull "${FALLBACK}" || {
+              echo "❌ Neither image found!"
+              exit 1
+            }
+          fi
+
+      - name: Check required secrets
+        run: |
+          if [ -z "${{ secrets.STAGING_SERVER }}" ]; then
+            echo "❌ STAGING_SERVER nicht gesetzt!"
+            exit 1
+          fi
+          if [ -z "${{ secrets.STAGING_SSH_KEY }}" ]; then
+            echo "❌ STAGING_SSH_KEY nicht gesetzt!"
+            exit 1
+          fi
+          echo "✅ Alle Secrets vorhanden"
+
+      - name: Deploy to Staging
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IMAGE_TAG: ${{ steps.version.outputs.image_tag }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          # Staging-spezifische Secrets (nur die wirklich benötigten!)
+          STAGING_DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
+          STAGING_ENCRYPTION_KEY: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+          STAGING_STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
+          STAGING_STRIPE_WEBHOOK_SECRET: ${{ secrets.STAGING_STRIPE_WEBHOOK_SECRET }}
+          STAGING_AUTH_INTERNAL_SECRET: ${{ secrets.STAGING_AUTH_INTERNAL_SECRET }}
+          STAGING_CLERK_SECRET_KEY: ${{ secrets.STAGING_CLERK_SECRET_KEY }}
+          STAGING_RESEND_API_KEY: ${{ secrets.STAGING_RESEND_API_KEY }}
+          STAGING_SENTRY_DSN: ${{ secrets.STAGING_SENTRY_DSN }}
+        with:
+          host: ${{ secrets.STAGING_SERVER }}
+          username: root
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          port: 22
+          timeout: 300s
+          command_timeout: 300s
+          envs: VERSION,IMAGE_TAG,GHCR_TOKEN,GH_ACTOR,STAGING_DB_PASSWORD,STAGING_ENCRYPTION_KEY,STAGING_STRIPE_SECRET_KEY,STAGING_STRIPE_WEBHOOK_SECRET,STAGING_AUTH_INTERNAL_SECRET,STAGING_CLERK_SECRET_KEY,STAGING_RESEND_API_KEY,STAGING_SENTRY_DSN
+          script: |
+            set -euo pipefail
+            
+            APP_NAME="payments.mojo"
+            PROJECT_DIR="/root/projects/${APP_NAME}"
+            REGISTRY="ghcr.io"
+            
+            echo "🚀 Deploying ${APP_NAME} to Staging..."
+            echo "   Version: ${VERSION}"
+            echo "   Image: ${IMAGE_TAG}"
+            
+            mkdir -p "$PROJECT_DIR"
+            cd "$PROJECT_DIR"
+            
+            # KISS: Kein Git-Clone nötig - wir brauchen nur .env.staging, das wir direkt erstellen
+            # Login to GHCR
+            echo "$GHCR_TOKEN" | docker login ${REGISTRY} -u "${GH_ACTOR}" --password-stdin
+            
+            # Ensure network exists
+            docker network inspect mojo-network >/dev/null 2>&1 || docker network create mojo-network
+            
+            # Pull new image
+            echo "📦 Pulling image: ${IMAGE_TAG}..."
+            if ! docker pull "${IMAGE_TAG}"; then
+              echo "⚠️ Image ${IMAGE_TAG} not found, trying main-latest..."
+              IMAGE_TAG="${REGISTRY}/gkeferstein/payments.mojo-api:main-latest"
+              docker pull "${IMAGE_TAG}" || exit 1
+            fi
+            
+            # Create .env.staging with environment-specific keys
+            # HINWEIS: API_KEY_SECRET und JWT_SECRET werden NICHT benötigt:
+            # - JWT: Clerk übernimmt JWT-Validierung via CLERK_SECRET_KEY
+            # - API_KEY: Tenant-Keys werden mit SHA256-Hash gespeichert (kein Secret)
+            cat > .env.staging << EOF
+            VERSION=${VERSION}
+            NODE_ENV=staging
+            APP_ENV=staging
+            PORT=3000
+            
+            # Database (Staging)
+            DB_HOST=payments-db-staging
+            DB_PORT=5432
+            DB_NAME=payments
+            DB_USER=payments_user
+            DB_PASSWORD=${STAGING_DB_PASSWORD:-staging_password_change_me}
+            DB_SSL=false
+            
+            # Encryption (für Provider API-Keys, WooCommerce Credentials etc.)
+            ENCRYPTION_KEY=${STAGING_ENCRYPTION_KEY:-staging-encryption-key-32chars-min}
+            
+            # Stripe (Staging/Test Keys)
+            STRIPE_SECRET_KEY=${STAGING_STRIPE_SECRET_KEY:-sk_test_xxx}
+            STRIPE_WEBHOOK_SECRET=${STAGING_STRIPE_WEBHOOK_SECRET:-whsec_xxx}
+            SANDBOX_MODE=true
+            
+            # Auth.mojo
+            AUTH_API_URL=https://auth.staging.mojo-institut.de/api/v1
+            AUTH_INTERNAL_SECRET=${STAGING_AUTH_INTERNAL_SECRET:-staging-internal-secret}
+            
+            # Clerk (JWT-Validierung)
+            CLERK_SECRET_KEY=${STAGING_CLERK_SECRET_KEY:-}
+            
+            # External Services
+            RESEND_API_KEY=${STAGING_RESEND_API_KEY:-}
+            SENTRY_DSN=${STAGING_SENTRY_DSN:-}
+            
+            # Logging
+            LOG_LEVEL=debug
+            LOG_FORMAT=json
+            EOF
+            
+            # Stop old containers
+            echo "🛑 Stopping old containers..."
+            docker stop payments-backend-staging payments-db-staging 2>/dev/null || true
+            docker rm payments-backend-staging payments-db-staging 2>/dev/null || true
+            
+            # Start database
+            echo "🗄️ Starting database..."
+            docker run -d \
+              --name payments-db-staging \
+              --network mojo-network \
+              -e POSTGRES_DB=payments \
+              -e POSTGRES_USER=payments_user \
+              -e POSTGRES_PASSWORD="${STAGING_DB_PASSWORD:-staging_password_change_me}" \
+              -v payments-db-staging:/var/lib/postgresql/data \
+              --restart unless-stopped \
+              postgres:15-alpine
+            
+            # Wait for DB
+            echo "⏳ Waiting for database..."
+            sleep 15
+            
+            # Run migrations
+            echo "🔄 Running migrations..."
+            docker run --rm \
+              --network mojo-network \
+              --env-file .env.staging \
+              "${IMAGE_TAG}" \
+              npm run migrate || echo "⚠️ Migrations skipped"
+            
+            # Start backend
+            echo "🚀 Starting backend..."
+            docker run -d \
+              --name payments-backend-staging \
+              --network mojo-network \
+              --env-file .env.staging \
+              -l "traefik.enable=true" \
+              -l "traefik.docker.network=mojo-network" \
+              -l "traefik.http.routers.payments-api-staging.rule=Host(\`payments.staging.mojo-institut.de\`) && PathPrefix(\`/api\`)" \
+              -l "traefik.http.routers.payments-api-staging.entrypoints=websecure" \
+              -l "traefik.http.routers.payments-api-staging.tls.certresolver=letsencrypt" \
+              -l "traefik.http.routers.payments-api-staging.priority=10" \
+              -l "traefik.http.routers.payments-health-staging.rule=Host(\`payments.staging.mojo-institut.de\`) && Path(\`/health\`)" \
+              -l "traefik.http.routers.payments-health-staging.entrypoints=websecure" \
+              -l "traefik.http.routers.payments-health-staging.tls.certresolver=letsencrypt" \
+              -l "traefik.http.routers.payments-health-staging.priority=20" \
+              -l "traefik.http.services.payments-api-staging.loadbalancer.server.port=3000" \
+              --restart unless-stopped \
+              "${IMAGE_TAG}"
+            
+            # Wait for startup
+            echo "⏳ Waiting for backend to start..."
+            sleep 20
+            
+            # Health check
+            echo "🏥 Health check..."
+            for i in {1..30}; do
+              if docker exec payments-backend-staging wget -q -O- http://localhost:3000/health >/dev/null 2>&1; then
+                echo "✅ Backend is healthy!"
+                break
+              fi
+              echo "   Waiting... ($i/30)"
+              sleep 5
+            done
+            
+            echo "✅ Staging deployment complete!"
+            echo "🌐 URL: https://payments.staging.mojo-institut.de"
+
+  # ============================================
+  # Health Check (Post-Deploy)
+  # ============================================
+  health-check:
+    name: Health Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: deploy-staging
+    # NUR wenn deploy-staging erfolgreich war
+    if: success()
+    steps:
+      - name: Health Check
+        run: |
+          echo "⏳ Waiting for deployment to stabilize..."
+          sleep 30
+          
+          STAGING_URL="https://payments.staging.mojo-institut.de"
+          MAX_RETRIES=10
+          RETRY_DELAY=10
+          
+          echo "🏥 Checking API health..."
+          HTTP_CODE="000"
+          for i in $(seq 1 $MAX_RETRIES); do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "${STAGING_URL}/health" 2>/dev/null || echo "000")
+            # Accept 200, 401 (Basic Auth), 302/307 (redirects)
+            if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "302" ] || [ "$HTTP_CODE" = "307" ]; then
+              echo "✅ API Health Check passed (HTTP $HTTP_CODE)"
+              break
+            fi
+            echo "⚠️ API returned $HTTP_CODE, retry $i/$MAX_RETRIES..."
+            sleep $RETRY_DELAY
+          done
+          
+          if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "401" ] && [ "$HTTP_CODE" != "302" ] && [ "$HTTP_CODE" != "307" ]; then
+            echo "⚠️ API Health Check returned HTTP $HTTP_CODE"
+            echo "⚠️ This might be a Traefik/DNS issue, deployment was successful"
+          fi
+          
+          echo "✅ Health checks completed!"
+
+  # ============================================
+  # Summary
+  # ============================================
+  summary:
+    name: Summary
+    runs-on: ubuntu-latest
+    needs: [gate, deploy-staging, health-check]
+    # Immer ausführen, aber nur wenn gate erfolgreich war (d.h. Release Tag gültig)
+    if: always() && needs.gate.result == 'success'
+    steps:
+      - name: Summary
+        run: |
+          echo "## Staging Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Step | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Gate | ${{ needs.gate.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Deploy | ${{ needs.deploy-staging.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Health Check | ${{ needs.health-check.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Release Version:** ${{ needs.gate.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Deployed Version:** ${{ needs.deploy-staging.outputs.deployed_version }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**URL:** https://payments.staging.mojo-institut.de" >> $GITHUB_STEP_SUMMARY

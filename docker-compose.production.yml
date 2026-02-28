@@ -1,0 +1,159 @@
+# Docker Compose - Production Environment (Blue/Green)
+# =====================================================
+# Usage: docker compose -f docker-compose.production.yml up -d
+# Domain: payments.mojo-institut.de
+#
+# Blue/Green Deployment:
+# - payments-backend-blue: Aktive oder Standby Instanz
+# - payments-backend-green: Aktive oder Standby Instanz
+# - Traefik routet automatisch zum aktiven Container
+
+services:
+  # ============================================================================
+  # PostgreSQL Database - Production
+  # ============================================================================
+  db:
+    image: postgres:15-alpine
+    container_name: payments-db-prod
+    environment:
+      POSTGRES_DB: ${DB_NAME:-payments}
+      POSTGRES_USER: ${DB_USER:-payments_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - payments-db-prod:/var/lib/postgresql/data
+    networks:
+      - mojo-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-payments_user} -d ${DB_NAME:-payments}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '1.0'
+          memory: 512M
+
+  # ============================================================================
+  # Backend API - Blue (Production)
+  # ============================================================================
+  backend-blue:
+    image: ghcr.io/gkeferstein/payments.mojo-api:${VERSION:-main-latest}
+    container_name: payments-backend-blue
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      PORT: 3000
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - mojo-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=mojo-network"
+      # API Routes
+      - "traefik.http.routers.payments-api.rule=Host(`payments.mojo-institut.de`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.payments-api.entrypoints=websecure"
+      - "traefik.http.routers.payments-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-api.service=payments-api"
+      - "traefik.http.routers.payments-api.priority=10"
+      # Health Route
+      - "traefik.http.routers.payments-health.rule=Host(`payments.mojo-institut.de`) && Path(`/health`)"
+      - "traefik.http.routers.payments-health.entrypoints=websecure"
+      - "traefik.http.routers.payments-health.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-health.service=payments-api"
+      - "traefik.http.routers.payments-health.priority=20"
+      # Metrics Route (internal)
+      - "traefik.http.routers.payments-metrics.rule=Host(`payments.mojo-institut.de`) && Path(`/metrics`)"
+      - "traefik.http.routers.payments-metrics.entrypoints=websecure"
+      - "traefik.http.routers.payments-metrics.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-metrics.service=payments-api"
+      - "traefik.http.routers.payments-metrics.priority=20"
+      # Service
+      - "traefik.http.services.payments-api.loadbalancer.server.port=3000"
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '1.0'
+          memory: 512M
+
+  # ============================================================================
+  # Backend API - Green (Production)
+  # ============================================================================
+  backend-green:
+    image: ghcr.io/gkeferstein/payments.mojo-api:${VERSION:-main-latest}
+    container_name: payments-backend-green
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      PORT: 3000
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - mojo-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=mojo-network"
+      # Same routes as blue - Traefik will use the running container
+      - "traefik.http.routers.payments-api.rule=Host(`payments.mojo-institut.de`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.payments-api.entrypoints=websecure"
+      - "traefik.http.routers.payments-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-api.service=payments-api"
+      - "traefik.http.routers.payments-api.priority=10"
+      - "traefik.http.routers.payments-health.rule=Host(`payments.mojo-institut.de`) && Path(`/health`)"
+      - "traefik.http.routers.payments-health.entrypoints=websecure"
+      - "traefik.http.routers.payments-health.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-health.service=payments-api"
+      - "traefik.http.routers.payments-health.priority=20"
+      - "traefik.http.routers.payments-metrics.rule=Host(`payments.mojo-institut.de`) && Path(`/metrics`)"
+      - "traefik.http.routers.payments-metrics.entrypoints=websecure"
+      - "traefik.http.routers.payments-metrics.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.payments-metrics.service=payments-api"
+      - "traefik.http.routers.payments-metrics.priority=20"
+      - "traefik.http.services.payments-api.loadbalancer.server.port=3000"
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '1.0'
+          memory: 512M
+
+volumes:
+  payments-db-prod:
+    name: payments-db-prod
+    driver: local
+
+networks:
+  mojo-network:
+    external: true
+    name: mojo-network

@@ -1,0 +1,448 @@
+/**
+ * MOJO Design System - Global Styles
+ * 
+ * Includes: Base styles, Noise overlay, Gradient orbs, Grid background, Shimmer effects
+ */
+
+@import '../tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BASE STYLES
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+  }
+
+  /* Selection styling */
+  ::selection {
+    background: var(--mojo-selection-bg);
+  }
+
+  ::-moz-selection {
+    background: var(--mojo-selection-bg);
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--mojo-scrollbar-track);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--mojo-scrollbar-thumb);
+    border-radius: 4px;
+    transition: background 0.2s ease;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--mojo-scrollbar-thumb-hover);
+  }
+
+  /* Firefox scrollbar */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--mojo-scrollbar-thumb) var(--mojo-scrollbar-track);
+  }
+
+  /* Focus visible styling */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NOISE TEXTURE OVERLAY
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-noise {
+    position: relative;
+  }
+
+  .mojo-noise::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+    opacity: var(--mojo-noise-opacity);
+    pointer-events: none;
+    z-index: 1;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GRADIENT ORBS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-orbs-container {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .mojo-orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(80px);
+    pointer-events: none;
+    animation: float 8s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  /* Green Orb - Primary, top right */
+  .mojo-orb-green {
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, var(--mojo-orb-green) 0%, transparent 70%);
+    opacity: var(--mojo-orb-opacity-1);
+    top: -200px;
+    right: -200px;
+    animation-delay: 0s;
+  }
+
+  /* Purple Orb - Accent, bottom left */
+  .mojo-orb-purple {
+    width: 450px;
+    height: 450px;
+    background: radial-gradient(circle, var(--mojo-orb-purple) 0%, transparent 70%);
+    opacity: var(--mojo-orb-opacity-2);
+    bottom: -150px;
+    left: -150px;
+    animation-delay: -4s;
+  }
+
+  /* Cyan Orb - Highlight, center */
+  .mojo-orb-cyan {
+    width: 350px;
+    height: 350px;
+    background: radial-gradient(circle, var(--mojo-orb-cyan) 0%, transparent 70%);
+    opacity: var(--mojo-orb-opacity-3);
+    top: 40%;
+    left: 25%;
+    animation-delay: -2s;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GRID BACKGROUND
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-grid-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image: 
+      linear-gradient(to right, hsl(var(--border) / 0.03) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--border) / 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .dark .mojo-grid-bg {
+    background-image: 
+      linear-gradient(to right, hsl(var(--border) / 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--border) / 0.05) 1px, transparent 1px);
+  }
+
+  /* Dot grid variant */
+  .mojo-dots-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image: radial-gradient(circle, hsl(var(--border) / 0.1) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GLASSMORPHISM UTILITIES
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-glass {
+    background: var(--mojo-glass-bg);
+    backdrop-filter: blur(var(--mojo-glass-blur));
+    -webkit-backdrop-filter: blur(var(--mojo-glass-blur));
+    border: 1px solid var(--mojo-glass-border);
+  }
+
+  .mojo-glass-strong {
+    background: var(--mojo-glass-bg-strong);
+    backdrop-filter: blur(var(--mojo-glass-blur-strong));
+    -webkit-backdrop-filter: blur(var(--mojo-glass-blur-strong));
+    border: 1px solid var(--mojo-glass-border-strong);
+  }
+
+  .mojo-glass-subtle {
+    background: var(--mojo-glass-bg-subtle);
+    backdrop-filter: blur(var(--mojo-glass-blur-subtle));
+    -webkit-backdrop-filter: blur(var(--mojo-glass-blur-subtle));
+    border: 1px solid var(--mojo-glass-border-subtle);
+  }
+
+  .mojo-glass-card {
+    @apply mojo-glass;
+    box-shadow: var(--mojo-shadow-glass);
+    border-radius: var(--radius-xl);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SHIMMER EFFECTS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .mojo-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.2),
+      transparent
+    );
+    animation: shimmer 2s infinite;
+  }
+
+  .dark .mojo-shimmer::after {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(102, 221, 153, 0.1),
+      transparent
+    );
+  }
+
+  /* Progress bar with shimmer */
+  .mojo-progress-shimmer {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(90deg, 
+      var(--mojo-primary) 0%, 
+      var(--mojo-primary-dark) 50%, 
+      var(--mojo-primary) 100%
+    );
+    background-size: 200% 100%;
+    animation: gradient-shift 3s ease infinite;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GRADIENT TEXT
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-text-gradient {
+    color: var(--mojo-primary);
+  }
+
+  .mojo-text-gradient-primary {
+    color: var(--mojo-primary);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GLOW EFFECTS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-glow-primary {
+    box-shadow: 0 0 20px rgba(102, 221, 153, 0.3);
+  }
+
+  .mojo-glow-primary:hover {
+    box-shadow: 0 0 30px rgba(102, 221, 153, 0.4);
+  }
+
+  .mojo-glow-accent {
+    box-shadow: 0 0 20px rgba(135, 58, 207, 0.3);
+  }
+
+  .mojo-glow-accent:hover {
+    box-shadow: 0 0 30px rgba(135, 58, 207, 0.4);
+  }
+
+  .mojo-glow-pulse {
+    animation: pulse-glow 2s ease-in-out infinite;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GRADIENT BORDERS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-gradient-border {
+    position: relative;
+    background: hsl(var(--card));
+    border-radius: var(--radius-lg);
+  }
+
+  .mojo-gradient-border::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(135deg, var(--mojo-primary), var(--mojo-accent));
+    -webkit-mask: 
+      linear-gradient(#fff 0 0) content-box, 
+      linear-gradient(#fff 0 0);
+    mask: 
+      linear-gradient(#fff 0 0) content-box, 
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PAGE LAYOUT HELPERS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mojo-page {
+    min-height: 100vh;
+    background: var(--mojo-page-bg);
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  .mojo-page-gradient {
+    background: var(--mojo-page-gradient);
+  }
+
+  .mojo-content {
+    position: relative;
+    z-index: 2;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UTILITY CLASSES
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer utilities {
+  .hide-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   KEYFRAME ANIMATIONS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  33% { transform: translateY(-15px) rotate(1deg); }
+  66% { transform: translateY(10px) rotate(-1deg); }
+}
+
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 1; box-shadow: 0 0 20px rgba(102, 221, 153, 0.3); }
+  50% { opacity: 0.8; box-shadow: 0 0 40px rgba(102, 221, 153, 0.5); }
+}
+
+@keyframes gradient-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+/* Loading Overlay Animation (pipeline.mojo-kompatibel) */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   VIEW TRANSITIONS API
+   Smooth page transitions as per MOJO Platform Standards (CODING_STANDARDS.md)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@layer base {
+  /* Enable view transitions for the root */
+  @supports (view-transition-name: none) {
+    /* Use a single root transition for smoother experience */
+    html {
+      view-transition-name: root;
+    }
+  }
+}
+
+/* Smooth crossfade transition - no slide to avoid janky animations */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 150ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  height: 100%;
+  right: 0;
+  left: 0;
+  top: 0;
+}
+
+/* Ensure smooth opacity transition */
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0ms;
+  }
+}
+

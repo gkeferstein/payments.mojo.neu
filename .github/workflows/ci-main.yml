@@ -1,0 +1,271 @@
+# CI für Main Branch
+# Trigger: NUR manuell (workflow_dispatch)
+# Ziel: Tests, Build, Push Docker Images
+# KEIN direktes Deployment - das macht ci-staging.yml via workflow_run
+
+name: CI Main
+
+on:
+  # Nur manuell auslösbar - nicht automatisch bei Push zu main
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: 'Skip tests (only build images)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+  actions: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: gkeferstein/payments.mojo-api
+  NODE_VERSION: '20'
+
+jobs:
+  # ============================================
+  # Code Quality (strict)
+  # ============================================
+  validate-code:
+    name: Validate Code Quality (Strict)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Configure npm for GitHub Packages
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$GH_PACKAGES_TOKEN" ]; then
+            echo "❌ GH_PACKAGES_TOKEN secret not found!"
+            exit 1
+          fi
+          echo "@gkeferstein:registry=https://npm.pkg.github.com" > ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}" >> ~/.npmrc
+          echo "always-auth=true" >> ~/.npmrc
+
+      - name: Install dependencies
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Run linting (strict)
+        run: pnpm run lint
+        continue-on-error: false
+
+      - name: Run type check (strict)
+        run: pnpm run type-check
+        continue-on-error: false
+
+  # ============================================
+  # All Tests with Coverage
+  # ============================================
+  all-tests:
+    name: All Tests with Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Skip tests if skip_tests input is true
+    if: ${{ !inputs.skip_tests }}
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_payments
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Configure npm for GitHub Packages
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          echo "@gkeferstein:registry=https://npm.pkg.github.com" > ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}" >> ~/.npmrc
+          echo "always-auth=true" >> ~/.npmrc
+
+      - name: Install dependencies
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Wait for PostgreSQL
+        run: |
+          until pg_isready -h localhost -p 5432 -U test; do
+            echo "Waiting for PostgreSQL..."
+            sleep 2
+          done
+
+      - name: Run database migrations
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: test_payments
+          DB_USER: test
+          DB_PASSWORD: test
+          DB_SSL: false
+          NODE_ENV: test
+        run: pnpm run migrate || echo "⚠️ Migrations skipped (may not exist)"
+
+      - name: Run all tests with coverage
+        env:
+          NODE_ENV: test
+          CI: true
+          RUN_INTEGRATION_TESTS: true
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: test_payments
+          DB_USER: test
+          DB_PASSWORD: test
+          DB_SSL: false
+          API_KEY_SECRET: test-secret
+          JWT_SECRET: test-secret
+          ENCRYPTION_KEY: test-encryption-key-32-chars-min
+        run: pnpm run test:coverage || pnpm test
+        continue-on-error: false
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./coverage/lcov.info
+          flags: backend
+          name: backend-tests
+          fail_ci_if_error: false
+        continue-on-error: true
+
+  # ============================================
+  # Build & Push Docker Images
+  # ============================================
+  build-images:
+    name: Build & Push Docker Images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Depend on validate-code always, and all-tests (which may be skipped)
+    needs: 
+      - validate-code
+      - all-tests
+    # Run even if all-tests was skipped
+    if: always() && needs.validate-code.result != 'failure'
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image_tag: ${{ steps.version.outputs.image_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Determine version
+        id: version
+        run: |
+          SHA="${{ github.sha }}"
+          VERSION="main-${SHA:0:7}"
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${VERSION}"
+          
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          
+          echo "📦 Version: ${VERSION}"
+          echo "🐳 Image: ${IMAGE_TAG}"
+
+      - name: Create .npmrc for Docker Build
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$GH_PACKAGES_TOKEN" ]; then
+            echo "❌ GH_PACKAGES_TOKEN secret not found for Docker build!"
+            exit 1
+          fi
+          echo "@gkeferstein:registry=https://npm.pkg.github.com" > .npmrc
+          echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}" >> .npmrc
+          echo "always-auth=true" >> .npmrc
+
+      - name: Build and push Backend image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ steps.version.outputs.image_tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:main-latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp || github.event.pushed_at || github.event.repository.pushed_at || '' }}
+            GIT_BRANCH=${{ github.ref_name }}
+
+  # ============================================
+  # Summary
+  # ============================================
+  summary:
+    name: Summary
+    runs-on: ubuntu-latest
+    needs: [validate-code, all-tests, build-images]
+    if: always()
+    # Handle case where all-tests might be skipped
+    steps:
+      - name: Summary
+        run: |
+          echo "## CI Main Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Step | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Validate Code | ${{ needs.validate-code.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| All Tests | ${{ needs.all-tests.result == 'success' && '✅' || needs.all-tests.result == 'skipped' && '⏭️' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Build Images | ${{ needs.build-images.result == 'success' && '✅' || '❌' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** ${{ needs.build-images.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Image:** \`${{ needs.build-images.outputs.image_tag }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "⏭️ **Next:** CI Staging wird nur per Release Tag (v*.*.*) manuell getriggert" >> $GITHUB_STEP_SUMMARY

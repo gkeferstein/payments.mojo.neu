@@ -1,0 +1,57 @@
+# payments.mojo - Cursor Rules
+
+## ⚠️ PFLICHT: Platform Standards
+
+Dieses Projekt MUSS sich an die Standards in `platform.mojo` halten:
+
+- **Ökosystem:** /root/projects/platform.mojo/docs/MOJO_ECOSYSTEM.md
+- **Coding Standards:** /root/projects/platform.mojo/docs/CODING_STANDARDS.md
+- **Staging Konvention:** /root/projects/platform.mojo/docs/STAGING_SERVER_CONVENTION.md
+- **Lokale Entwicklung:** /root/projects/platform.mojo/docs/LOCAL_DEVELOPMENT.md
+- **Brand Guidelines:** /root/projects/platform.mojo/docs/brand/
+
+## URLs
+
+- **Staging:** https://payments.staging.mojo-institut.de
+- **Production:** https://payments.mojo-institut.de
+
+## Code-Prinzipien
+
+- TypeScript ES6+ mit striktem Typing
+- DRY - Keine Code-Duplikation
+- Einfachheit vor Komplexität
+- Health Check Endpoint ist PFLICHT (`/health`)
+
+## Design System
+
+- `@gkeferstein/design` Package verwenden
+- MOJO-Terminologie beachten (siehe MOJO_GLOSSARY.md)
+- Voice & Tone Guidelines befolgen
+
+## ⚠️ Öffentliche Seiten als Markdown (PFLICHT!)
+
+**ALLE öffentlichen Seiten MÜSSEN als Markdown-Dateien verfügbar sein, damit KI sie crawlen kann:**
+
+- Jede öffentliche Route/Seite muss eine entsprechende Markdown-Datei haben
+- Markdown-Dateien sollten im `docs/` oder `public/docs/` Verzeichnis gespeichert werden
+- Die Markdown-Version sollte den vollständigen Inhalt der Seite enthalten
+- Struktur: `docs/public-pages/[route-path].md` oder ähnlich
+- Diese Dateien werden für AI-Crawling und Dokumentation verwendet
+
+## CI/CD
+
+- Push zu `main` → Staging Deployment
+- Release Tag `v*.*.*` → Production Deployment
+- Feature Branches → CI ohne Deployment (ci-pr.yml)
+
+## GitHub Secrets (PFLICHT!)
+
+- `STAGING_SERVER` - Staging Server
+- `STAGING_SSH_KEY` - SSH Key für Staging
+- `PRODUCTION_SERVER` - Production Server
+- `PRODUCTION_SSH_KEY` - SSH Key für Production
+- `GHCR_TOKEN` - GitHub Container Registry
+
+## Referenzen
+
+Repository: https://github.com/gkeferstein/platform.mojo

@@ -1,0 +1,76 @@
+# CI Auto Fix Agent Configuration
+
+guards:
+  # Maximum number of fix iterations
+  max_iterations: 8
+  
+  # Maximum wall clock time in minutes
+  max_wall_time_minutes: 90
+  
+  # Maximum total lines of code changed across all iterations
+  max_diff_size_loc: 200
+  
+  # Prevent disabling tests or CI steps
+  no_disable_rules: true
+  
+  # Prevent major dependency upgrades
+  no_dependency_explosion: true
+  
+  # Prevent accessing secrets in plaintext
+  no_secrets_access: true
+
+heuristics:
+  # Number of times an error must occur before switching strategy
+  repeated_error_threshold: 2
+  
+  # Patterns that indicate flaky tests
+  flaky_test_patterns:
+    - "timeout"
+    - "flaky"
+    - "race condition"
+    - "intermittent"
+    - "random.*fail"
+    - "timing"
+  
+  # Enable test scope detection
+  detect_test_scope: true
+
+strategies:
+  # Allow TypeScript-only fixes (no logic changes)
+  typescript_only: true
+  
+  # Allow test fixes (test code only)
+  test_fix_only: true
+  
+  # Allow automated lint fixes
+  lint_auto_fix: true
+  
+  # Allow build configuration fixes
+  build_fix: true
+  
+  # Allow migration fixes
+  migration_fix: true
+
+agent:
+  # Commit message prefix
+  commit_prefix: "ci-fix"
+  
+  # Branch name prefix
+  branch_prefix: "ci-fix/auto"
+  
+  # Create pull requests automatically
+  create_pr: true
+  
+  # PR title template
+  pr_title_template: "[CI Fix] Auto-fix for {ERROR_CATEGORY}"
+  
+  # Dry-run mode (for testing, doesn't commit or push)
+  dry_run: false
+
+notifications:
+  # Comment on failed workflow run
+  comment_on_failure: true
+  
+  # Create issue on max iterations reached
+  create_issue_on_max_iterations: true
+

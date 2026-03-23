@@ -24,7 +24,7 @@
     "test:visual:update": "playwright test visual-regression.spec.ts --update-snapshots"
   },
   "dependencies": {
-    "@sentry/nextjs": "^8.0.0",
+    "@sentry/nextjs": "^10.45.0",
     "@clerk/nextjs": "^6.36.7",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
